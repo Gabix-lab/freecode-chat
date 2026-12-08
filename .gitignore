@@ -1,0 +1,25 @@
+# Android / Gradle
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Aláírás – soha ne kerüljön a repóba
+keystore.properties
+*.jks
+*.keystore
+
+# Windows
+Thumbs.db
+desktop.ini
+
+# Letöltött külső eszközök (cloudflared, ngrok)
+tools/bin/
+
+# Egyéb
+*.log

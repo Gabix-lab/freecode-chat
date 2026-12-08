@@ -1,0 +1,212 @@
+# Freecode Chat – telefonos kliens a saját Freecode-odhoz
+
+Ez az Android-alkalmazás a **számítógépeden futó** Freecode (OpenCode)
+szolgáltatáshoz kapcsolódik a helyi hálózaton (Wi-Fi). A telefonon ugyanazokat a
+beszélgetéseket látod, mint a gépen, és ugyanabba a chatbe tudsz írni – a válasz
+élőben jelenik meg, az eszközhívásokkal együtt.
+
+![Beszélgetések](artifacts/sessions.png "width=300")
+![Chat](artifacts/chat.png "width=300")
+![Választás a telefonról](artifacts/choice.png "width=300")
+![Gondolkodás jelzése](artifacts/typing.png "width=300")
+
+## Letöltés
+
+A kész APK a **Releases** oldalon van:
+<https://github.com/Gabix-lab/freecode-chat/releases/latest>
+
+1. Töltsd le a **FreecodeChat-1.0.apk** fájlt a telefonra.
+2. Nyisd meg; az Android engedélyezze az ismeretlen forrásból telepítést
+   (Beállítások → Alkalmazások → Speciális hozzáférés).
+3. Indítsd el az appot, és a `Inditas.bat` által kiírt címmel/kóddal
+   kapcsolódj.
+
+A telefonon a *Freecode Chat* néven találod. Frissítéskor ugyanezt az APK-t
+telepítsd – az adatok (cím, token, beállítások) megmaradnak.
+
+## 0. Indítás egy kattintással
+
+A mappában lévő **`Inditas.bat`** fájlra duplán kattintva minden elindul: a
+szerver és az ngrok alagút is. Kiírja a címet és egy párosító kódot.
+
+- **`Leallitas.bat`** – leállítja az alagutat és a szervert.
+
+Ha az alagút már fut, az `Inditas.bat` nem indítja újra, csak kiír egy friss
+kódot – így a telefon kapcsolata nem szakad meg.
+
+## 1. Szerver indítása a számítógépen
+
+PowerShellben, ebben a mappában:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\freecode-lan.ps1
+```
+
+A szkript elindítja a szervert a helyi hálózaton, és kiírja:
+
+```
+  Szerver címe:  192.168.0.214:4096
+  Párosító kód:  mG3wX2KucgvqdWArLXE-Ig
+```
+
+- **Szerver címe** → a telefonon a „Szerver címe” mező.
+- **Párosító kód** → a „Párosító kód” mező. 5 percig él, egyszer használható.
+
+További kapcsolók:
+
+| Kapcsoló | Mit tesz |
+| --- | --- |
+| `-OnlyCode` | Csak új párosító kódot kér a már futó szervertől |
+| `-Stop` | Leállítja a szervert |
+| `-AddFirewall` | Tűzfalszabály hozzáadása a helyi hálózathoz (egyszeri UAC-kérés) |
+| `-Port 5000` | Más port használata |
+
+A jelszó a `%LOCALAPPDATA%\FreecodeLan\password.txt` fájlban marad, így a
+szerver újraindítása után a telefon kapcsolata **nem** szakad meg.
+
+## 2. Telefon
+
+Az APK itt van: `app\build\outputs\apk\debug\app-debug.apk`.
+
+Telepítés USB-n:
+
+```powershell
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+```
+
+Vagy másold át a telefonra, és nyisd meg. Utána: írd be a címet és a kódot →
+**Kapcsolódás**. Kész.
+
+A telefon és a gép ugyanazon a Wi-Fi-hálózaton legyen.
+
+## 3. Távoli elérés mobilnetről
+
+Nem kell router-portot nyitni: a gép kifelé kapcsolódik egy alagúthoz, és a
+telefon a kapott címen éri el. A gépnek persze be kell lennie kapcsolva.
+
+### ngrok – állandó cím (ingyenes)
+
+Fix, saját HTTPS-címet ad. Egyszeri beállítás:
+
+1. Regisztrálj: <https://dashboard.ngrok.com/signup> (ingyenes, nem kell
+   bankkártya).
+2. Futtasd: `powershell -ExecutionPolicy Bypass -File tools\freecode-ngrok.ps1`
+   – a token beállítása után kiírja a címet.
+3. Az authtoken itt van: <https://dashboard.ngrok.com/get-started/your-authtoken>
+
+Ha a dashboardon van saját állandó címed (`valami.ngrok-free.app`), add meg
+egyszer, hogy az legyen használva – így a cím nem változik:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\freecode-ngrok.ps1 -Domain valami.ngrok-free.app
+```
+
+A cím a `%LOCALAPPDATA%\FreecodeLan\ngrok-domain.txt` fájlba kerül, onnantól
+minden indításnál azt használja. A címed itt találod:
+<https://dashboard.ngrok.com/domains>
+
+Jelenlegi beállítás: `submarine-viscosity-chirping.ngrok-free.dev` – ez már el
+van mentve, elég simán indítani a szkriptet.
+
+Ha nincs saját cím megadva, az ngrok IP-alapú címet ad, ami a nyilvános IP
+változásakor megváltozhat.
+
+> Az ingyenes csomag havi 1 GB forgalmat és 20 ezer kérést enged – ez erre
+> bőven elég. Leállítás: `.\tools\freecode-ngrok.ps1 -Stop`
+
+### Cloudflare – titkosított, de változó cím
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\freecode-remote.ps1
+```
+
+Valódi HTTPS-címet ad (`https://valami.trycloudflare.com`), viszont minden
+indításnál új. Ilyenkor a telefonon elég a **címet** átírni a Kapcsolat
+képernyőn – a kód mezőt hagyd üresen, a párosítás megmarad.
+
+## Amit tud
+
+- A gépen futó összes beszélgetés listája (futó beszélgetés jelölése
+  „Fut” jelvénnyel).
+- **Kis mobiladat:** a chat megnyitásakor csak a legutóbbi üzenetek jönnek át,
+  a válasz közben pedig csak a legfrissebb pár üzenet frissül – egy teljes
+  válasz így néhány KB, nem több MB. A régebbi üzeneteket a lista tetején
+  lévő **Korábbi üzenetek** gombbal lehet betölteni, amikor kellenek.
+- Élő kapcsolat csak akkor fut, amíg a chat a képernyőn van; háttérben nem
+  fogy az adat.
+- Keresés a beszélgetések között (cím vagy mappa szerint).
+- Beszélgetés megnyitása, olvasása – markdown, kódbblokkok, eszközhívások.
+- Írás bármelyik beszélgetésbe; a válasz élőben jön (SSE események), futás
+  közben is lehet új üzenetet küldeni (sorba áll).
+- „Leállítás” gomb a futó válasz megszakításához.
+- Küldés után a chat alján **Gondolkodik…** buborék jelzi, hogy a Freecode
+  dolgozik; a válasz megérkezésekor magától eltűnik.
+- Válasz másolása: a válasz alatti **Másolás** gombbal vagy hosszú nyomással.
+- Ugrás az utolsó üzenetre, ha feljebb görgettél (lefelé nyíl gomb).
+- **Választás a telefonról:** ha a Freecode kérdést tesz fel (pl. melyik
+  lehetőséget válaszd), a chat alján megjelenik a választópanel. Egy- és
+  többválasztós kérdés, igen/nem, szám és szöveges mező is kitölthető; a
+  **Mégsem** törli a kérdést.
+- **Engedélykérés a telefonról:** parancs vagy fájlművelet előtt **Egyszer**,
+  **Mindig** vagy **Elutasítás** gombbal dönthetsz. A panel a billentyűzet
+  fölött is látható marad.
+- **Parancsok futtatása kérdés nélkül:** a Kapcsolat képernyőn lévő kapcsolóval
+  (alapból be) a megnyitott beszélgetéshez „mindent enged” szabály kerül, így a
+  Freecode a parancsokat és fájlműveleteket magától futtatja. A szabály a
+  beszélgetéshez tartozik, tehát a gépen is érvényes. Kikapcsolva a telefonon
+  megnyitott beszélgetéseknél újra kérdez.
+- **Új beszélgetés a projektmappában:** új chat indításakor mappát választasz a
+  legutóbbi beszélgetések mappái közül (első alkalommal, illetve az „Új
+  beszélgetés” gomb hosszú nyomásával bármikor). Így a gép ugyanabban a
+  projektben látja a beszélgetést. A választás megjegyződik.
+- **Beszélgetés törlése:** kuka ikon a chat fejlécében, vagy hosszú nyomás a
+  listában. Megerősítés után a beszélgetés a gépről is törlődik (nem
+  visszavonható).
+
+## Amit nem tud (szándékosan)
+
+- Képet/fájlt nem lehet küldeni a telefonról.
+- Nincs háttér-értesítés, ha a válasz akkor érkezik, amikor az app zárva van.
+- A beszélgetések és fájlok a gépen maradnak; a telefon csak kliens.
+
+## Hogyan működik
+
+```
+Telefon (Android)  ⇄  Wi-Fi  ⇄  opencode serve (0.0.0.0:4096)  ⇄  a géped adatai
+```
+
+- A szerver `opencode serve --hostname 0.0.0.0 --port 4096`, jelszóval védve
+  (`OPENCODE_SERVER_PASSWORD`).
+- A párosító kódot a `/api/pair` adja, beváltása (`/auth/connect/<kód>`) egy
+  hosszú élettartamú tokent ad a telefonnak; a jelszó nem kerül a telefonra.
+- A telefon ezután `Basic opencode:<token>` fejléccel hívja az API-t, és a
+  `/api/event` eseménysávot figyeli az élő frissítéshez. Az eseménysáv csak a
+  szükséges típusokat kéri (`?types=…`), a szöveg- és gondolatfolyamok nélkül.
+- Adatkímélés: a chat csak a legutóbbi 16 üzenetet tölti le, frissítéskor
+  pedig 2-t; a lista 25 beszélgetést kér. A `Conn` egyetlen API-példányt
+  használ, így a HTTPS-kapcsolat újra felhasználható.
+
+## Fejlesztés
+
+```powershell
+.\gradlew.bat assembleDebug     # fejlesztői APK
+.\gradlew.bat assembleRelease   # kiadási APK (aláírva)
+```
+
+Kotlin + Material 3, `minSdk 26`. Az API-kliens: `FreecodeApi.kt`, az
+üzenetfeldolgozás: `SessionParser.kt`, a markdown: `Markdown.kt`.
+
+A kiadási APK aláírásához a projekt gyökerében egy `keystore.properties` kell
+(nincs a repóban, és nem is kerülhet fel):
+
+```properties
+storeFile=C:\\Users\\…\\freecode-release.jks
+storePassword=…
+keyAlias=freecode
+keyPassword=…
+```
+
+A kulcs nélkül az `assembleRelease` aláíratlan APK-t ad, a debug build viszont
+mindig működik. A kulcsot és a jelszót őrizd meg: a későbbi frissítéseket is
+ezzel kell aláírni, különben az Android nem engedi a frissítést a régi appra.
+

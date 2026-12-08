@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Freecode Chat</string>
+
+    <string name="sessions_title">Beszélgetések</string>
+    <string name="chat_hint">Írj a Freecode-nak…</string>
+    <string name="send">Küldés</string>
+    <string name="stop">Leállítás</string>
+    <string name="new_chat">Új beszélgetés</string>
+    <string name="refresh">Frissítés</string>
+    <string name="settings">Kapcsolat</string>
+
+    <string name="pairing_title">Kapcsolódás a számítógéphez</string>
+    <string name="pairing_subtitle">Indítsd el a számítógépen a Freecode LAN-szervert, majd írd be ide a címet és a kódot.</string>
+    <string name="field_host">Szerver címe</string>
+    <string name="field_code">Párosító kód</string>
+    <string name="connect">Kapcsolódás</string>
+    <string name="disconnect">Kapcsolat törlése</string>
+    <string name="hint_host">pl. 192.168.0.214:4096</string>
+    <string name="hint_code">Hagyd üresen, ha már párosított vagy és csak a címet írod át.</string>
+    <string name="pairing_help">A kódot a számítógépen a tools\\freecode-lan.ps1 futtatása után kapod meg (5 percig érvényes).</string>
+
+    <string name="empty_sessions">Még nincs beszélgetés. Indíts egyet a „Új beszélgetés” gombbal.</string>
+    <string name="empty_search">Nincs találat erre: %1$s</string>
+    <string name="search_sessions">Beszélgetések keresése…</string>
+    <string name="clear_search">Keresés törlése</string>
+    <string name="running_badge">Fut</string>
+    <string name="older_messages">Korábbi üzenetek</string>
+    <string name="older_loading">Betöltés…</string>
+    <string name="auto_run_title">Parancsok futtatása kérdés nélkül</string>
+    <string name="choose_folder">Melyik mappában dolgozzon?</string>
+    <string name="delete_chat">Beszélgetés törlése</string>
+    <string name="delete_chat_confirm">Biztosan törlöd ezt: „%1$s”? A beszélgetés a gépről is törlődik, és nem lehet visszavonni.</string>
+    <string name="delete">Törlés</string>
+    <string name="cancel">Mégsem</string>
+    <string name="delete_failed">A törlés nem sikerült.</string>
+    <string name="chat_deleted">Beszélgetés törölve</string>    <string name="auto_run_note">Bekapcsolva a Freecode minden parancsot és fájlműveletet magától futtat, és nem kér engedélyt a telefonon. A beállítás a megnyitott beszélgetésre érvényes – a gépen is, mert a beszélgetés közös. Kikapcsolva a telefonon megnyitott beszélgetéseknél újra kérdez.</string>
+    <string name="copy_message">Másolás</string>    <string name="copied">Vágólapra másolva</string>
+    <string name="jump_to_latest">Ugrás a legutolsó üzenetre</string>
+    <string name="chat_empty_title">Kezdd el a beszélgetést</string>
+    <string name="chat_empty_body">Írd be alább, mit csináljon a Freecode a gépeden. A válasz élőben jelenik meg.</string>
+    <string name="connected_to">%1$s</string>
+    <string name="empty_chat">Írd be az első üzenetet.</string>
+    <string name="conn_error">Nem sikerült kapcsolódni. Ellenőrizd a címet és a kódot.</string>
+    <string name="sending_failed">Az üzenet küldése nem sikerült.</string>
+    <string name="thinking">Dolgozik…</string>
+    <string name="you">Te</string>
+    <string name="freecode">Freecode</string>
+</resources>
