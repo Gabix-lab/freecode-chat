@@ -1,16 +1,38 @@
 package com.freecode.chatcontrol
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
 import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/**
+ * Kapcsolódás a számítógépen futó Freecode-hoz.
+ *
+ * Első indításkor három lépésen vezeti végig a felhasználót:
+ *   1. mit kell a gépen megtenni,
+ *   2. a cím és a kód beírása,
+ *   3. visszajelzés arról, hogy sikerült.
+ *
+ * Ha már be van állítva, egyenesen az űrlapot nyitja meg szerkesztésre.
+ */
 class PairingActivity : AppCompatActivity() {
+
+    private lateinit var welcomeBlock: View
+    private lateinit var formBlock: View
+    private lateinit var successBlock: View
+    private lateinit var backButton: MaterialButton
+    private lateinit var forwardButton: MaterialButton
 
     private lateinit var hostInput: TextInputEditText
     private lateinit var codeInput: TextInputEditText
@@ -18,13 +40,26 @@ class PairingActivity : AppCompatActivity() {
     private lateinit var codeLayout: TextInputLayout
     private lateinit var connectButton: MaterialButton
     private lateinit var disconnectButton: MaterialButton
-    private lateinit var progress: View
-    private lateinit var errorText: android.widget.TextView
-    private lateinit var autoRunSwitch: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var progressRow: View
+    private lateinit var errorText: TextView
+    private lateinit var autoRunSwitch: MaterialSwitch
+    private lateinit var helpToggle: MaterialButton
+    private lateinit var helpBox: View
+
+    private var finished = false
+
+    /** Első beállítás: még nincs mentett kapcsolat. */
+    private val firstRun: Boolean by lazy { !Prefs.isPaired(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_pairing)
+
+        welcomeBlock = findViewById(R.id.welcomeBlock)
+        formBlock = findViewById(R.id.formBlock)
+        successBlock = findViewById(R.id.successBlock)
+        backButton = findViewById(R.id.backButton)
+        forwardButton = findViewById(R.id.forwardButton)
 
         hostInput = findViewById(R.id.hostInput)
         codeInput = findViewById(R.id.codeInput)
@@ -32,32 +67,88 @@ class PairingActivity : AppCompatActivity() {
         codeLayout = findViewById(R.id.codeLayout)
         connectButton = findViewById(R.id.connectButton)
         disconnectButton = findViewById(R.id.disconnectButton)
-        progress = findViewById(R.id.progress)
+        progressRow = findViewById(R.id.progressRow)
         errorText = findViewById(R.id.errorText)
+        autoRunSwitch = findViewById(R.id.autoRunSwitch)
+        helpToggle = findViewById(R.id.helpToggle)
+        helpBox = findViewById(R.id.helpBox)
 
-        if (Prefs.host(this).isNotBlank()) {
-            hostInput.setText(Prefs.host(this))
-        }
+        // A korábban beírt cím megmarad, hogy ne kelljen újra gépelni.
+        val savedHost = Prefs.lastHost(this).ifBlank { Prefs.host(this) }
+        if (savedHost.isNotBlank()) hostInput.setText(savedHost)
         disconnectButton.visibility = if (Prefs.isPaired(this)) View.VISIBLE else View.GONE
 
-        autoRunSwitch = findViewById(R.id.autoRunSwitch)
         autoRunSwitch.isChecked = Prefs.autoRunCommands(this)
         autoRunSwitch.setOnCheckedChangeListener { _, checked ->
             // A beszélgetés a megnyitásakor veszi át a beállítást.
             Prefs.setAutoRunCommands(this, checked)
         }
 
+        forwardButton.setOnClickListener { showForm(fromWelcome = true) }
+        backButton.setOnClickListener { showWelcome() }
         connectButton.setOnClickListener { connect() }
+        findViewById<MaterialButton>(R.id.pasteHostButton).setOnClickListener {
+            pasteInto(hostInput, hostLayout, onlyHost = true)
+        }
+        findViewById<MaterialButton>(R.id.pasteCodeButton).setOnClickListener {
+            pasteInto(codeInput, codeLayout, onlyHost = false)
+        }
+        helpToggle.setOnClickListener { toggleHelp() }
 
         disconnectButton.setOnClickListener {
             Prefs.clear(this)
             hostInput.text?.clear()
             codeInput.text?.clear()
-            disconnectButton.visibility = View.GONE
             Toast.makeText(this, getString(R.string.disconnect), Toast.LENGTH_SHORT).show()
             finish()
         }
+
+        if (firstRun) showWelcome() else showForm(fromWelcome = false)
     }
+
+    // ---------------------------------------------------------------- lépések
+
+    private fun showWelcome() {
+        welcomeBlock.visibility = View.VISIBLE
+        formBlock.visibility = View.GONE
+        successBlock.visibility = View.GONE
+    }
+
+    private fun showForm(fromWelcome: Boolean) {
+        welcomeBlock.visibility = View.GONE
+        formBlock.visibility = View.VISIBLE
+        successBlock.visibility = View.GONE
+        backButton.visibility = if (fromWelcome) View.VISIBLE else View.GONE
+    }
+
+    private fun showSuccess() {
+        hideKeyboard()
+        welcomeBlock.visibility = View.GONE
+        formBlock.visibility = View.GONE
+        successBlock.visibility = View.VISIBLE
+        setResult(RESULT_OK)
+
+        findViewById<MaterialButton>(R.id.doneButton).setOnClickListener { finishOnce() }
+        // Egy pillanatig látszik, hogy sikerült, aztán magától továbblép.
+        lifecycleScope.launch {
+            delay(1400)
+            finishOnce()
+        }
+    }
+
+    private fun finishOnce() {
+        if (finished) return
+        finished = true
+        finish()
+    }
+
+    private fun toggleHelp() {
+        val open = helpBox.visibility != View.VISIBLE
+        helpBox.visibility = if (open) View.VISIBLE else View.GONE
+        helpToggle.setText(if (open) R.string.help_hide else R.string.help_show)
+    }
+
+    // ------------------------------------------------------------- kapcsolódás
 
     private fun connect() {
         val host = hostInput.text?.toString()?.trim().orEmpty()
@@ -68,29 +159,28 @@ class PairingActivity : AppCompatActivity() {
         errorText.visibility = View.GONE
 
         if (host.isBlank()) {
-            hostLayout.error = getString(R.string.field_host)
+            hostLayout.error = getString(R.string.err_host_missing)
             return
         }
         if (code.isBlank() && !Prefs.isPaired(this)) {
-            codeLayout.error = getString(R.string.field_code)
+            codeLayout.error = getString(R.string.err_code_missing)
             return
         }
 
         val normalized = FreecodeApi.normalizeHost(host)
+        Prefs.setLastHost(this, normalized)
+        hideKeyboard()
         setBusy(true)
 
-        // Már párosított eszköz: elég a címet átírni, a token marad.
+        // Már beállított eszköz: elég a címet átírni, a token megmarad.
         if (code.isBlank()) {
             lifecycleScope.launch {
                 try {
                     val base = FreecodeApi.resolveBase(normalized, Prefs.token(this@PairingActivity))
                     Prefs.save(this@PairingActivity, base, Prefs.token(this@PairingActivity))
-                    setResult(RESULT_OK)
-                    finish()
-                } catch (e: ApiException) {
-                    showError(e.message ?: getString(R.string.conn_error))
+                    showSuccess()
                 } catch (e: Exception) {
-                    showError(getString(R.string.conn_error))
+                    showError(messageFor(e))
                 } finally {
                     setBusy(false)
                 }
@@ -103,27 +193,113 @@ class PairingActivity : AppCompatActivity() {
                 val token = FreecodeApi.pair(normalized, code)
                 val base = FreecodeApi.resolveBase(normalized, token)
                 Prefs.save(this@PairingActivity, base, token)
-                setResult(RESULT_OK)
-                finish()
-            } catch (e: ApiException) {
-                showError(e.message ?: getString(R.string.conn_error))
+                showSuccess()
             } catch (e: Exception) {
-                showError(getString(R.string.conn_error))
+                showError(messageFor(e))
             } finally {
                 setBusy(false)
             }
         }
     }
 
+    /** A hibaüzenet mindig mondja meg, mit lehet tenni. */
+    private fun messageFor(e: Throwable): String = when {
+        e is ApiException && (e.status == 400 || e.status == 401 || e.status == 404) ->
+            getString(R.string.err_bad_code)
+        e is ApiException && e.status == 0 ->
+            getString(R.string.err_unreachable)
+        else -> getString(R.string.conn_error)
+    }
+
     private fun setBusy(busy: Boolean) {
-        progress.visibility = if (busy) View.VISIBLE else View.GONE
+        progressRow.visibility = if (busy) View.VISIBLE else View.GONE
         connectButton.isEnabled = !busy
         connectButton.text =
             if (busy) getString(R.string.connect) + "…" else getString(R.string.connect)
+        hostInput.isEnabled = !busy
+        codeInput.isEnabled = !busy
     }
 
     private fun showError(message: String) {
         errorText.text = message
         errorText.visibility = View.VISIBLE
+    }
+
+    // ----------------------------------------------------------------- vágólap
+
+    /**
+     * Beillesztés a vágólapról. Ha a gépen kimásolt szövegben ott van a cím
+     * vagy a kód, kiemeli belőle – így elég a teljes szöveget kimásolni.
+     */
+    private fun pasteInto(target: TextInputEditText, layout: TextInputLayout, onlyHost: Boolean) {
+        val text = readClipboard()
+        layout.error = null
+        if (text.isBlank()) {
+            Toast.makeText(this, getString(R.string.paste_empty), Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (onlyHost) {
+            val host = extractHost(text)
+            if (host.isBlank()) {
+                Toast.makeText(this, getString(R.string.paste_no_host), Toast.LENGTH_SHORT).show()
+                return
+            }
+            target.setText(host)
+            // Ha a kimásolt szövegben a kód is ott van, azt is kitöltjük.
+            val code = extractCode(text)
+            if (code.isNotBlank()) codeInput.setText(code)
+        } else {
+            val code = extractCode(text)
+            if (code.isBlank()) {
+                Toast.makeText(this, getString(R.string.paste_no_code), Toast.LENGTH_SHORT).show()
+                return
+            }
+            target.setText(code)
+            // Cím is jöhet ugyanabból a szövegből.
+            val host = extractHost(text)
+            if (host.isNotBlank() && hostInput.text.isNullOrBlank()) hostInput.setText(host)
+        }
+        target.setSelection(target.text?.length ?: 0)
+    }
+
+    private fun readClipboard(): String {
+        val manager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
+        val clip = manager.primaryClip ?: return ""
+        if (clip.itemCount == 0) return ""
+        return clip.getItemAt(0).coerceToText(this)?.toString().orEmpty().trim()
+    }
+
+    /** A szövegben lévő webcím, vagy egy magában álló gépnév. */
+    private fun extractHost(text: String): String {
+        Regex("""https?://[^\s"'<>]+""").find(text)?.let { match ->
+            return match.value.trimEnd('/', '.', ',', ')', ']')
+        }
+        val single = text.trim()
+        if (!single.contains(' ') && Regex("""^[\w.-]+(:\d{1,5})?$""").matches(single)) {
+            return single
+        }
+        return ""
+    }
+
+    /** Párosító kód: a „kód:” felirat után, vagy magában álló hosszú sor. */
+    private fun extractCode(text: String): String {
+        Regex("""(?i)k[óo]d\s*[:=]\s*(\S+)""").find(text)?.let { match ->
+            return match.groupValues[1].trim().trimEnd('.', ',')
+        }
+        val single = text.trim()
+        if (!single.contains(' ') && Regex("""^[A-Za-z0-9_-]{8,}$""").matches(single)) {
+            return single
+        }
+        // A gépen kiírt sorok közül az utolsó hosszú, szóköz nélküli darab.
+        return text.split('\n')
+            .map { it.trim() }
+            .lastOrNull { Regex("""^[A-Za-z0-9_-]{16,}$""").matches(it) }
+            .orEmpty()
+    }
+
+    private fun hideKeyboard() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(currentFocus?.windowToken, 0)
+        currentFocus?.clearFocus()
     }
 }

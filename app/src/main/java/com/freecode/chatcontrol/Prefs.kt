@@ -12,6 +12,7 @@ object Prefs {
     private const val KEY_TOKEN = "token"
     private const val KEY_AUTO_RUN = "auto_run_commands"
     private const val KEY_NEW_CHAT_DIR = "new_chat_dir"
+    private const val KEY_LAST_HOST = "last_host"
 
     private fun sp(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -43,6 +44,17 @@ object Prefs {
 
     fun setNewChatDirectory(context: Context, directory: String) {
         sp(context).edit().putString(KEY_NEW_CHAT_DIR, directory).apply()
+    }
+
+    /**
+     * Az utoljára használt cím. A kapcsolat törlése után is megmarad, hogy
+     * az újrabeállításnál ne kelljen újra begépelni.
+     */
+    fun lastHost(context: Context): String =
+        sp(context).getString(KEY_LAST_HOST, "").orEmpty()
+
+    fun setLastHost(context: Context, host: String) {
+        sp(context).edit().putString(KEY_LAST_HOST, host).apply()
     }
 
     fun save(context: Context, host: String, token: String) {        val auto = autoRunCommands(context)

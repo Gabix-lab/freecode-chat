@@ -5,24 +5,39 @@ szolgáltatáshoz kapcsolódik a helyi hálózaton (Wi-Fi). A telefonon ugyanazo
 beszélgetéseket látod, mint a gépen, és ugyanabba a chatbe tudsz írni – a válasz
 élőben jelenik meg, az eszközhívásokkal együtt.
 
-![Beszélgetések](artifacts/sessions.png "width=300")
-![Chat](artifacts/chat.png "width=300")
-![Választás a telefonról](artifacts/choice.png "width=300")
-![Gondolkodás jelzése](artifacts/typing.png "width=300")
+![Első lépések](artifacts/onboarding-1.png "width=270")
+![Cím és kód](artifacts/onboarding-2.png "width=270")
+![Beszélgetések](artifacts/sessions.png "width=270")
 
 ## Letöltés
 
 A kész APK a **Releases** oldalon van:
 <https://github.com/Gabix-lab/freecode-chat/releases/latest>
 
-1. Töltsd le a **FreecodeChat-1.0.apk** fájlt a telefonra.
+1. Töltsd le a **FreecodeChat-1.1.apk** fájlt a telefonra.
 2. Nyisd meg; az Android engedélyezze az ismeretlen forrásból telepítést
    (Beállítások → Alkalmazások → Speciális hozzáférés).
-3. Indítsd el az appot, és a `Inditas.bat` által kiírt címmel/kóddal
-   kapcsolódj.
+3. Indítsd el az appot. Az első képernyő három lépésben elmondja, mit kell
+   tenni; utána csak a gép címe és a párosító kód kell.
 
 A telefonon a *Freecode Chat* néven találod. Frissítéskor ugyanezt az APK-t
 telepítsd – az adatok (cím, token, beállítások) megmaradnak.
+
+## Első használat
+
+Az app első indításakor magától végigvezet. Nem kell semmit kitalálni:
+
+1. **A gépen** nyisd meg a Freecode mappát, és kattints duplán az
+   `Inditas.bat` fájlra. Megnyílik egy fekete ablak.
+2. **Abban az ablakban** van a `Szerver címe` és a `Párosító kód`
+   (a kód 5 percig érvényes).
+3. **A telefonon** írd be ezt a kettőt, majd nyomd meg a
+   **Kapcsolódás** gombot. Ha a címet a gépről másoltad ki, elég a
+   **Beillesztés a vágólapról** gomb.
+
+Siker után megjelennek a beszélgetések. A kapcsolat később a jobb felső
+**címkére** koppintva módosítható. A kapcsolat törlése után a cím megmarad a
+mezőben, csak a kódot kell újra beírni.
 
 ## 0. Indítás egy kattintással
 
@@ -66,7 +81,9 @@ szerver újraindítása után a telefon kapcsolata **nem** szakad meg.
 
 ## 2. Telefon
 
-Az APK itt van: `app\build\outputs\apk\debug\app-debug.apk`.
+Kész APK: a [Releases](https://github.com/Gabix-lab/freecode-chat/releases/latest)
+oldalon. Fejlesztés közben a debug változat itt van:
+`app\build\outputs\apk\debug\app-debug.apk`.
 
 Telepítés USB-n:
 
@@ -74,10 +91,12 @@ Telepítés USB-n:
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
-Vagy másold át a telefonra, és nyisd meg. Utána: írd be a címet és a kódot →
-**Kapcsolódás**. Kész.
+Vagy másold át a telefonra, és nyisd meg. Utána az app magától végigvezet az
+első használaton (lásd feljebb).
 
-A telefon és a gép ugyanazon a Wi-Fi-hálózaton legyen.
+A telefon és a gép ugyanazon a Wi-Fi-hálózaton legyen – vagy használd az
+ngrok-os állandó címet, ami mobilnetről is működik.
+
 
 ## 3. Távoli elérés mobilnetről
 
@@ -126,6 +145,11 @@ képernyőn – a kód mezőt hagyd üresen, a párosítás megmarad.
 
 ## Amit tud
 
+- **Vezetett első beállítás:** három egyszerű lépés, utána kész. Ha a cím a
+  gépről a vágólapra kerül, a **Beillesztés** gomb kiemeli belőle a címet és a
+  kódot is – nem kell gépelni.
+- Ha a gép nem érhető el, a lista megmondja, mit kell tenni (nem azt hazudja,
+  hogy nincs beszélgetés).
 - A gépen futó összes beszélgetés listája (futó beszélgetés jelölése
   „Fut” jelvénnyel).
 - **Kis mobiladat:** a chat megnyitásakor csak a legutóbbi üzenetek jönnek át,
@@ -191,6 +215,15 @@ Telefon (Android)  ⇄  Wi-Fi  ⇄  opencode serve (0.0.0.0:4096)  ⇄  a géped
 ```powershell
 .\gradlew.bat assembleDebug     # fejlesztői APK
 .\gradlew.bat assembleRelease   # kiadási APK (aláírva)
+.\gradlew.bat testDebugUnitTest # tesztek (nem kell hozzá telefon)
+```
+
+A tesztek Robolectric-kel futnak, így a kapcsolódás képernyője eszköz nélkül
+is ellenőrizhető. A bemutató képek újrarajzolása:
+
+```powershell
+$env:FREECODE_SHOTS = "1"
+.\gradlew.bat testDebugUnitTest --tests "*ScreenshotTest" --rerun
 ```
 
 Kotlin + Material 3, `minSdk 26`. Az API-kliens: `FreecodeApi.kt`, az

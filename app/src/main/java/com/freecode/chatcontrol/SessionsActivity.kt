@@ -34,6 +34,9 @@ class SessionsActivity : AppCompatActivity() {
     private var query: String = ""
     private var loadedOnce = false
 
+    /** Az utolsó betöltés nem sikerült (pl. nem fut a gép). */
+    private var loadFailed = false
+
     private val pairingLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (Prefs.isPaired(this)) {
@@ -146,6 +149,8 @@ class SessionsActivity : AppCompatActivity() {
         list.visibility = if (showEmpty) View.GONE else View.VISIBLE
         if (showEmpty && query.isNotEmpty()) {
             emptyText.text = getString(R.string.empty_search, query)
+        } else if (showEmpty && loadFailed) {
+            emptyText.text = getString(R.string.empty_offline)
         } else {
             emptyText.setText(R.string.empty_sessions)
         }
@@ -158,10 +163,13 @@ class SessionsActivity : AppCompatActivity() {
             try {
                 val sessions = Conn.api(this@SessionsActivity).listSessions()
                 allSessions = sessions
+                loadFailed = false
                 applyFilter()
                 statusDot.setBackgroundResource(R.drawable.dot_online)
                 statusText.text = getString(R.string.connected_to, Conn.label(this@SessionsActivity))
             } catch (e: ApiException) {
+                loadFailed = true
+                applyFilter()
                 statusDot.setBackgroundResource(R.drawable.dot_busy)
                 statusText.text = e.message ?: getString(R.string.conn_error)
                 if (e.status == 401) {
@@ -169,6 +177,8 @@ class SessionsActivity : AppCompatActivity() {
                     openPairing()
                 }
             } catch (e: Exception) {
+                loadFailed = true
+                applyFilter()
                 statusDot.setBackgroundResource(R.drawable.dot_busy)
                 statusText.text = getString(R.string.conn_error)
             } finally {

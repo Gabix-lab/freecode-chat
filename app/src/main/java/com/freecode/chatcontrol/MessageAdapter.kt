@@ -177,6 +177,12 @@ class MessageAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         private val handler = Handler(Looper.getMainLooper())
         private var step = 0
 
+        /**
+         * Saját jelző, mert a Handler.hasCallbacks() csak Android 10-től van.
+         * Így Android 8-on is biztonságos.
+         */
+        private var running = false
+
         private val tick = object : Runnable {
             override fun run() {
                 typingText.text = "Gondolkodik" + ".".repeat(step)
@@ -188,12 +194,14 @@ class MessageAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         fun bind() {
             // A lista gyakori frissítése újra beköti ezt a sort; ilyenkor
             // nem szabad elölről kezdeni, különben a pontok meg sem jelennek.
-            if (handler.hasCallbacks(tick)) return
+            if (running) return
+            running = true
             step = 1
             tick.run()
         }
 
         fun stop() {
+            running = false
             handler.removeCallbacks(tick)
         }
     }

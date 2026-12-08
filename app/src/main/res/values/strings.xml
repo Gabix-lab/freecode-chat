@@ -9,33 +9,70 @@
     <string name="new_chat">Új beszélgetés</string>
     <string name="refresh">Frissítés</string>
     <string name="settings">Kapcsolat</string>
+    <string name="back">Vissza</string>
 
-    <string name="pairing_title">Kapcsolódás a számítógéphez</string>
-    <string name="pairing_subtitle">Indítsd el a számítógépen a Freecode LAN-szervert, majd írd be ide a címet és a kódot.</string>
-    <string name="field_host">Szerver címe</string>
+    <!-- Első indítás: vezetett beállítás -->
+    <string name="welcome_title">Első lépések</string>
+    <string name="welcome_body">Ez az app a számítógépeden futó Freecode-hoz kapcsolódik. Csak három dolgot kell tenned, az egész egy perc.</string>
+    <string name="step1_title">Indítsd el a gépen a Freecode-ot</string>
+    <string name="step1_body">Nyisd meg a Freecode mappát a gépen, és kattints duplán az „Inditas.bat” nevű fájlra. Megnyílik egy fekete ablak.</string>
+    <string name="step2_title">Olvasd le az ablakban a címet és a kódot</string>
+    <string name="step2_body">A fekete ablakban két sor van: „Szerver címe” és „Párosító kód”. A kód 5 percig érvényes.</string>
+    <string name="step3_title">Írd be őket ide</string>
+    <string name="step3_body">A következő képernyőn két mezőt töltesz ki. Utána a gépen lévő beszélgetéseid megjelennek a telefonon.</string>
+    <string name="welcome_start">Tovább</string>
+    <string name="welcome_note">Ha a gépen még nincs Freecode, előbb azt kell beállítani. Az app egyedül nem tud beszélgetni.</string>
+
+    <string name="form_title">Cím és kód</string>
+    <string name="form_body">Írd be a gépen látott két adatot. Ha a címet onnan másoltad ki, használd a „Beillesztés” gombot.</string>
+    <string name="field_host">A gép címe</string>
     <string name="field_code">Párosító kód</string>
+    <string name="hint_host">A https:// nem kell. Pl. abc123.ngrok-free.dev</string>
+    <string name="hint_code">A gépen a kód mellett álló hosszú betű-szám sor.</string>
+    <string name="paste_host">Beillesztés a vágólapról</string>
+    <string name="paste_code">Kód beillesztése</string>
+    <string name="paste_empty">A vágólap üres. Másold ki a gépen a címet, majd próbáld újra.</string>
+    <string name="paste_no_host">A vágólapon nincs webcím. Másold ki a gépről a címet (pl. https://…ngrok-free.dev).</string>
+    <string name="paste_no_code">A vágólapon nincs párosító kód. Másold ki a gépről a kódot.</string>
     <string name="connect">Kapcsolódás</string>
+    <string name="connecting">Kapcsolódás a géphez…</string>
     <string name="disconnect">Kapcsolat törlése</string>
-    <string name="hint_host">pl. 192.168.0.214:4096</string>
-    <string name="hint_code">Hagyd üresen, ha már párosított vagy és csak a címet írod át.</string>
-    <string name="pairing_help">A kódot a számítógépen a tools\\freecode-lan.ps1 futtatása után kapod meg (5 percig érvényes).</string>
 
-    <string name="empty_sessions">Még nincs beszélgetés. Indíts egyet a „Új beszélgetés” gombbal.</string>
+    <string name="help_show">Nem működik? Segítség</string>
+    <string name="help_hide">Segítség elrejtése</string>
+    <string name="help_body">• „Nem érhető el a gép”: a fekete ablak be van zárva, vagy nem ugyanaz a cím, ami ott áll.\n• „Érvénytelen vagy lejárt kód”: az 5 perc letelt. Indítsd újra az „Inditas.bat” fájlt a gépen, és írd be az új kódot.\n• A telefon és a gép legyen ugyanazon a Wi-Fi-n, vagy használd az ngrok-os címet mobilnetről is.</string>
+
+    <string name="success_title">Sikerült!</string>
+    <string name="success_body">A telefon most már látja a géped beszélgetéseit.</string>
+    <string name="success_button">Beszélgetések megnyitása</string>
+
+    <string name="err_host_missing">Írd be a gép címét.</string>
+    <string name="err_code_missing">Írd be a párosító kódot.</string>
+    <string name="err_bad_code">Érvénytelen vagy lejárt kód. A gépen indítsd újra az „Inditas” fájlt, és írd be az új kódot.</string>
+    <string name="err_unreachable">Nem érhető el a gép ezen a címen. Ellenőrizd, hogy fut a fekete ablak, és hogy jó címet írtál be.</string>
+
+    <string name="empty_sessions">Még nincs beszélgetés. Indíts egyet az „Új beszélgetés” gombbal.</string>
+    <string name="empty_offline">Nem érhető el a gép. Indítsd el a gépen az „Inditas.bat” fájlt, és ellenőrizd a címet a Kapcsolat képernyőn.</string>
     <string name="empty_search">Nincs találat erre: %1$s</string>
     <string name="search_sessions">Beszélgetések keresése…</string>
     <string name="clear_search">Keresés törlése</string>
     <string name="running_badge">Fut</string>
     <string name="older_messages">Korábbi üzenetek</string>
     <string name="older_loading">Betöltés…</string>
-    <string name="auto_run_title">Parancsok futtatása kérdés nélkül</string>
+
+    <!-- Parancsok automatikus futtatása -->
+    <string name="auto_run_short">Parancsok futtatása kérdés nélkül</string>
+    <string name="auto_run_short_note">A Freecode a gépeden parancsokat futtathat. Ha be van kapcsolva, nem kérdez rá minden alkalommal.</string>
+
     <string name="choose_folder">Melyik mappában dolgozzon?</string>
     <string name="delete_chat">Beszélgetés törlése</string>
     <string name="delete_chat_confirm">Biztosan törlöd ezt: „%1$s”? A beszélgetés a gépről is törlődik, és nem lehet visszavonni.</string>
     <string name="delete">Törlés</string>
     <string name="cancel">Mégsem</string>
     <string name="delete_failed">A törlés nem sikerült.</string>
-    <string name="chat_deleted">Beszélgetés törölve</string>    <string name="auto_run_note">Bekapcsolva a Freecode minden parancsot és fájlműveletet magától futtat, és nem kér engedélyt a telefonon. A beállítás a megnyitott beszélgetésre érvényes – a gépen is, mert a beszélgetés közös. Kikapcsolva a telefonon megnyitott beszélgetéseknél újra kérdez.</string>
-    <string name="copy_message">Másolás</string>    <string name="copied">Vágólapra másolva</string>
+    <string name="chat_deleted">Beszélgetés törölve</string>
+    <string name="copy_message">Másolás</string>
+    <string name="copied">Vágólapra másolva</string>
     <string name="jump_to_latest">Ugrás a legutolsó üzenetre</string>
     <string name="chat_empty_title">Kezdd el a beszélgetést</string>
     <string name="chat_empty_body">Írd be alább, mit csináljon a Freecode a gépeden. A válasz élőben jelenik meg.</string>
