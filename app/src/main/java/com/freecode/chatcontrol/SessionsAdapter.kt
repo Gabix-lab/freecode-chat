@@ -1,6 +1,5 @@
 package com.freecode.chatcontrol
 
-import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -98,7 +97,7 @@ class SessionsAdapter(
 
         fun bind(item: SessionSummary) {
             title.text = item.title
-            time.text = relativeTime(item.updatedAt)
+            time.text = RelativeTime.format(item.updatedAt)
             runningDot.visibility = if (item.running) View.VISIBLE else View.GONE
             runningBadge.visibility = if (item.running) View.VISIBLE else View.GONE
             itemView.setOnClickListener { onClick(item) }
@@ -106,16 +105,6 @@ class SessionsAdapter(
                 onLongClick(item)
                 true
             }
-        }
-
-        private fun relativeTime(millis: Long): String {
-            if (millis <= 0L) return ""
-            return DateUtils.getRelativeTimeSpanString(
-                millis,
-                System.currentTimeMillis(),
-                DateUtils.MINUTE_IN_MILLIS,
-                DateUtils.FORMAT_ABBREV_RELATIVE
-            ).toString()
         }
     }
 
