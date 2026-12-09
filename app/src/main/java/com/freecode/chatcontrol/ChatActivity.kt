@@ -139,7 +139,7 @@ class ChatActivity : AppCompatActivity() {
         olderButton = findViewById(R.id.olderButton)
         olderButton.setOnClickListener { loadOlder() }
 
-        loadInitial()
+        openChat()
         refreshPending()
     }
 
@@ -157,6 +157,8 @@ class ChatActivity : AppCompatActivity() {
         pollJob?.cancel()
         refreshJob?.cancel()
         eventsAlive = false
+        // A betöltött beszélgetés megmarad, hogy visszatérve ne töltsük újra.
+        saveCache()
     }
 
     override fun onResume() {
@@ -337,6 +339,34 @@ class ChatActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * A beszélgetés megnyitása. Ha már jártunk itt (van gyorsítótár),
+     * azonnal a korábban betöltött üzenetek jelennek meg, és csak a
+     * legutóbbi üzeneteket kérjük le a háttérben – így nem törlődik ki
+     * és nem töltődik le újra az egész beszélgetés.
+     */
+    private fun openChat() {
+        val cached = runCatching { MessageCache.load(this, sessionId) }.getOrNull()
+        if (cached != null && cached.messages.isNotEmpty()) {
+            rawMessages.addAll(cached.messages)
+            olderCursor = cached.olderCursor
+            render()
+            scrollToBottom()
+            // Ha régen jártunk itt, több üzenetet kérünk le, hogy ne maradjon
+            // ki a közben érkezett beszélgetés; friss gyorsítótárnál elég a pár.
+            val stale = System.currentTimeMillis() - cached.savedAt > CACHE_FRESH_MS
+            refreshTail(if (stale) INITIAL_LIMIT else TAIL_LIMIT)
+        } else {
+            loadInitial()
+        }
+    }
+
+    /** A betöltött üzenetek elmentése a gyorsítótárba. */
+    private fun saveCache() {
+        if (sessionId.isBlank() || rawMessages.isEmpty()) return
+        runCatching { MessageCache.save(this, sessionId, rawMessages, olderCursor) }
+    }
+
     /** Az első betöltés: csak a legutóbbi üzenetek, a régiek kurzora mellett. */
     private fun loadInitial() {
         if (loadingMessages) return
@@ -352,6 +382,7 @@ class ChatActivity : AppCompatActivity() {
                 setConnected(true)
                 render()
                 scrollToBottom()
+                saveCache()
                 // Egy hosszú válasz sok üzenetből áll, de kevés buborékot ad.
                 // Ha kevés a látható sor, húzunk még egy adagot – de csak párszor.
                 fillScreen()
@@ -396,6 +427,16 @@ class ChatActivity : AppCompatActivity() {
             } catch (e: ApiException) {
                 loadingMessages = false
                 setConnected(false)
+                if (e.status == 404) {
+                    // A beszélgetést a gépen törölték: a gyorsítótár is mehet.
+                    MessageCache.remove(this@ChatActivity, sessionId)
+                    rows = listOf(ChatRow.Notice(
+                        "err",
+                        "Ez a beszélgetés már nem létezik a gépen.",
+                        true
+                    ))
+                    applyRows()
+                }
                 if (e.status == 401) openPairing()
             } catch (e: Exception) {
                 loadingMessages = false
@@ -418,9 +459,10 @@ class ChatActivity : AppCompatActivity() {
             }
         }
         // Nagyon hosszú beszélgetésnél se nőjön korlátlanul a memória.
+        // A kurzort megtartjuk, hogy a régebbi üzenetek továbbra is elérhetők
+        // legyenek (a gyorsítótár miatt nem tűnnek el a már betöltöttek).
         while (rawMessages.size > MAX_KEPT) {
             rawMessages.removeAt(0)
-            olderCursor = null
         }
     }
 
@@ -825,6 +867,7 @@ class ChatActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 Conn.api(this@ChatActivity).deleteSession(sessionId)
+                MessageCache.remove(this@ChatActivity, sessionId)
                 android.widget.Toast.makeText(
                     this@ChatActivity,
                     getString(R.string.chat_deleted),
@@ -851,7 +894,9 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun openPairing() {        Prefs.clear(this)
+    private fun openPairing() {
+        Prefs.clear(this)
+        MessageCache.clear(this)
         startActivity(Intent(this, PairingActivity::class.java))
         finish()
     }
@@ -878,8 +923,11 @@ class ChatActivity : AppCompatActivity() {
         /** Egy „korábbi üzenetek” kattintás ennyit tölt be. */
         private const val OLDER_LIMIT = 20
 
-        /** Ennél többet nem tartunk a memóriában. */
-        private const val MAX_KEPT = 300
+        /** Ennél régebbi gyorsítótárnál több üzenetet kérünk le nyitáskor. */
+        private const val CACHE_FRESH_MS = 10 * 60 * 1000L
+
+        /** Ennél többet nem tartunk a memóriában (gyakorlatilag sosem érhető el). */
+        private const val MAX_KEPT = 3000
 
         /** Ha kevés sor látszik, ennyi extra adagot töltünk be induláskor. */
         private const val FILL_PAGES = 1

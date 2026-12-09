@@ -170,6 +170,9 @@ képernyőn – a kód mezőt hagyd üresen, a párosítás megmarad.
   a válasz közben pedig csak a legfrissebb pár üzenet frissül – egy teljes
   válasz így néhány KB, nem több MB. A régebbi üzeneteket a lista tetején
   lévő **Korábbi üzenetek** gombbal lehet betölteni, amikor kellenek.
+- **A már betöltött beszélgetések megmaradnak:** a telefon elmenti őket, így
+  újranyitáskor azonnal ott a tartalom (akár internet nélkül is), és csak a
+  legutóbbi üzeneteket kérdezi le újra – nem tölti le az egészet.
 - Élő kapcsolat csak akkor fut, amíg a chat a képernyőn van; háttérben nem
   fogy az adat.
 - Keresés a beszélgetések között (cím vagy mappa szerint).

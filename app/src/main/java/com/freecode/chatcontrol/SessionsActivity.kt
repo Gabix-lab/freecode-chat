@@ -217,6 +217,7 @@ class SessionsActivity : AppCompatActivity() {
                 statusText.text = e.message ?: getString(R.string.conn_error)
                 if (e.status == 401) {
                     Prefs.clear(this@SessionsActivity)
+                    MessageCache.clear(this@SessionsActivity)
                     openPairing()
                 }
             } catch (e: Exception) {
@@ -442,6 +443,7 @@ class SessionsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 Conn.api(this@SessionsActivity).deleteSession(session.id)
+                MessageCache.remove(this@SessionsActivity, session.id)
                 allSessions = allSessions.filterNot { it.id == session.id }
                 applyFilter()
                 Toast.makeText(

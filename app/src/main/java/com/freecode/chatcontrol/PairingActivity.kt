@@ -97,6 +97,7 @@ class PairingActivity : AppCompatActivity() {
 
         disconnectButton.setOnClickListener {
             Prefs.clear(this)
+            MessageCache.clear(this)
             hostInput.text?.clear()
             codeInput.text?.clear()
             Toast.makeText(this, getString(R.string.disconnect), Toast.LENGTH_SHORT).show()

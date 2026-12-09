@@ -216,6 +216,20 @@ válasz közben pedig csak a legfrissebb részletek. Egy teljes válasz
 néhány KB – nem MB. A régi üzeneteket külön gombbal lehet betölteni.
 Háttérben az app egyáltalán nem forgalmaz.
 
+### A már megnyitott beszélgetések megmaradnak
+
+Amit egyszer megnyitottál, azt a telefon elmenti. Ha visszatérsz a
+beszélgetésbe, azonnal ott a tartalom – akkor is, ha éppen nincs internet
+(vagy nem fut a gép) –, és csak a legutóbbi üzeneteket kérdezi le újra,
+hogy a gép esetleges új válaszai is bekerüljenek. Így nem kell ugyanazt
+újra letölteni, és nem tűnik el a már betöltött rész.
+
+Ez a mentés a telefon belső gyorsítótárában van, és a beszélgetés
+törlésekor (vagy a **Kapcsolat törlése** gombbal) magától törlődik.
+Ha minden mentett tartalmat törölni szeretnél, a telefon Beállítások →
+Alkalmazások → Freecode Chat → **Tárhely** → **Gyorsítótár törlése**
+menüjében teheted meg.
+
 ---
 
 ## 5. Ha valami nem működik
