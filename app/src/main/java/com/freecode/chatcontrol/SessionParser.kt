@@ -15,7 +15,9 @@ data class SessionSummary(
     /** A gépen beállított ügynök és modell; új beszélgetésnél ezt adjuk át. */
     val agent: String = "",
     val modelProvider: String = "",
-    val modelId: String = ""
+    val modelId: String = "",
+    /** A projekt azonosítója a gépen; ez köti a beszélgetést a gyökérmappához. */
+    val projectID: String = ""
 )
 
 /** Egy eszközhívás összefoglalója a chatben. */
@@ -79,7 +81,8 @@ object SessionParser {
                     allowAll = isAllowAll(s.opt("permissions")),
                     agent = s.optString("agent"),
                     modelProvider = model?.optString("providerID").orEmpty(),
-                    modelId = model?.optString("id").orEmpty()
+                    modelId = model?.optString("id").orEmpty(),
+                    projectID = s.optString("projectID")
                 )
             )
         }
@@ -183,6 +186,28 @@ object SessionParser {
         }
         flush()
         return rows
+    }
+
+    /**
+     * A projektek gyökérmappái: azonosító -> útvonal. A gép ezek szerint
+     * csoportosítja a beszélgetéseket, ezért a telefon is ezt használja.
+     * Ha a válasz hibás vagy üres, üres térkép jön (ilyenkor a mappa
+     * útvonala alapján csoportosítunk).
+     */
+    fun parseProjectRoots(raw: String): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        try {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) {
+                val project = array.optJSONObject(i) ?: continue
+                val id = project.optString("id").trim()
+                val canonical = project.optString("canonical").trim()
+                if (id.isNotEmpty() && canonical.isNotEmpty()) result[id] = canonical
+            }
+        } catch (_: Exception) {
+            // marad az üres térkép
+        }
+        return result
     }
 
     private fun toolDetail(name: String, input: JSONObject?): String {

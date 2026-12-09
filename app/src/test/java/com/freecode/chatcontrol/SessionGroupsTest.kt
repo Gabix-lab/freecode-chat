@@ -11,13 +11,15 @@ class SessionGroupsTest {
         id: String,
         directory: String,
         updatedAt: Long,
-        title: String = id
+        title: String = id,
+        projectID: String = ""
     ) = SessionSummary(
         id = id,
         title = title,
         directory = directory,
         updatedAt = updatedAt,
-        running = false
+        running = false,
+        projectID = projectID
     )
 
     @Test
@@ -79,13 +81,52 @@ class SessionGroupsTest {
         )
 
         assertEquals(2, groups.size)
-        assertEquals("C:\\projekt", groups[0].key)
+        assertEquals(SessionGroups.keyFor("C:\\projekt", ""), groups[0].key)
         assertEquals("projekt", groups[0].name)
         val unfiled = groups.last()
         assertEquals("Nincs mappa", unfiled.name)
         assertEquals("", unfiled.parent)
         assertEquals(SessionGroups.UNFILED_KEY, unfiled.key)
         assertEquals(2, unfiled.sessions.size)
+    }
+
+    @Test
+    fun `a gep projektgyokere szerint csoportosit, nem az alkonyvtar szerint`() {
+        val roots = mapOf("proj-1" to "C:\\Users\\User\\projekt")
+        val groups = SessionGroups.from(
+            listOf(
+                session("a", "C:\\Users\\User\\projekt", 10, projectID = "proj-1"),
+                session("b", "C:\\Users\\User\\projekt\\app\\src", 30, projectID = "proj-1"),
+                session("c", "C:\\Users\\User\\masik", 20, projectID = "proj-2")
+            ),
+            roots = roots
+        )
+
+        assertEquals(2, groups.size)
+        val projekt = groups.first { it.name == "projekt" }
+        assertEquals(2, projekt.sessions.size)
+        assertEquals(listOf("b", "a"), projekt.sessions.map { it.id })
+        assertEquals("C:\\Users\\User", projekt.parent)
+        assertEquals(SessionGroups.keyFor("", "proj-1"), projekt.key)
+
+        // A projekthez nem tartozó beszélgetés a saját mappája szerint jelenik meg.
+        val masik = groups.first { it.name == "masik" }
+        assertEquals("masik", masik.name)
+    }
+
+    @Test
+    fun `a projekt gyokere akkor is jo, ha a valasz kesobb erkezik`() {
+        val sessions = listOf(
+            session("a", "C:\\Users\\User\\projekt\\app", 10, projectID = "proj-1")
+        )
+
+        val nelkule = SessionGroups.from(sessions).single()
+        assertEquals("app", nelkule.name)
+
+        val vele = SessionGroups.from(sessions, mapOf("proj-1" to "C:\\Users\\User\\projekt")).single()
+        assertEquals("projekt", vele.name)
+        // A kulcs ugyanaz marad, így az összecsukás állapota megmarad.
+        assertEquals(nelkule.key, vele.key)
     }
 
     @Test

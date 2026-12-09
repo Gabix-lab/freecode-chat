@@ -56,6 +56,22 @@ class FreecodeApi(host: String, private val token: String) {
     }
 
     /**
+     * A gépen ismert projektek gyökérmappái (azonosító -> útvonal). Ezek
+     * szerint csoportosít a gép, ezért a telefon listája is így rendeződik.
+     * Kis válasz (néhány KB), és ha nem sikerül, a mappából dolgozunk.
+     */
+    suspend fun listProjectRoots(): Map<String, String> = withIo {
+        val request = Request.Builder()
+            .url(baseUrl + "/api/project")
+            .header("Authorization", authHeader)
+            .header("Accept", "application/json")
+            .header(NGROK_HEADER, "1")
+            .get()
+            .build()
+        SessionParser.parseProjectRoots(executeRaw(request))
+    }
+
+    /**
      * Egy oldal üzenet a beszélgetésből. A lista idősorrendű (legrégebbi elöl),
      * hogy a hívó egyszerűen fűzhesse a már meglévőkhöz.
      *
@@ -314,12 +330,17 @@ class FreecodeApi(host: String, private val token: String) {
     }
 
     private fun execute(request: Request): JSONObject {
+        val raw = executeRaw(request)
+        return if (raw.isBlank()) JSONObject() else JSONObject(raw)
+    }
+
+    private fun executeRaw(request: Request): String {
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 throw ApiException(response.code, errorMessage(response.code, raw))
             }
-            return if (raw.isBlank()) JSONObject() else JSONObject(raw)
+            return raw
         }
     }
 

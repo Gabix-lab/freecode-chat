@@ -34,6 +34,9 @@ class SessionsActivity : AppCompatActivity() {
     private var query: String = ""
     private var loadedOnce = false
 
+    /** projektazonosító -> gyökérmappa; a gép csoportosítása szerint. */
+    private var projectRoots: Map<String, String> = emptyMap()
+
     /** A felhasználó által összecsukott mappacsoportok. */
     private val collapsedGroups = mutableSetOf<String>()
 
@@ -170,7 +173,7 @@ class SessionsActivity : AppCompatActivity() {
      */
     private fun buildRows(sessions: List<SessionSummary>): List<SessionRow> {
         val rows = mutableListOf<SessionRow>()
-        val groups = SessionGroups.from(sessions, getString(R.string.group_unfiled))
+        val groups = SessionGroups.from(sessions, projectRoots, getString(R.string.group_unfiled))
         for (group in groups) {
             val collapsed = query.isEmpty() && collapsedGroups.contains(group.key)
             rows.add(SessionRow.Header(group, collapsed))
@@ -196,7 +199,12 @@ class SessionsActivity : AppCompatActivity() {
         if (showSpinner && !swipe.isRefreshing) swipe.isRefreshing = true
         lifecycleScope.launch {
             try {
-                val sessions = Conn.api(this@SessionsActivity).listSessions()
+                val api = Conn.api(this@SessionsActivity)
+                val sessions = api.listSessions()
+                // A gép projektjei szerint csoportosítunk; ha ez nem sikerül,
+                // a mappák alapján rendezünk tovább.
+                runCatching { api.listProjectRoots() }
+                    .onSuccess { if (it.isNotEmpty()) projectRoots = it }
                 allSessions = sessions
                 loadFailed = false
                 applyFilter()
@@ -234,7 +242,7 @@ class SessionsActivity : AppCompatActivity() {
                     .createSession(getString(R.string.new_chat), directory)
                 if (directory.isNotBlank()) Prefs.setNewChatDirectory(this@SessionsActivity, directory)
                 // Az új beszélgetés mappája legyen nyitva, hogy rögtön látszódjon.
-                val key = SessionGroups.keyOf(directory)
+                val key = SessionGroups.keyFor(session.directory, session.projectID)
                 if (collapsedGroups.contains(key)) setGroupCollapsed(key, false)
                 openChat(session)
             } catch (e: ApiException) {

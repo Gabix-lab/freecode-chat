@@ -3,11 +3,11 @@ package com.freecode.chatcontrol
 /**
  * Egy mappa (a gép egyik projektje) alá tartozó beszélgetések.
  *
- * A gépen a beszélgetések mappánként vannak rendezve; a telefonon is így
- * csoportosítunk, hogy a lista átlátható legyen.
+ * A gépen a beszélgetések a projekt gyökérmappája szerint vannak rendezve;
+ * a telefonon is így csoportosítunk, hogy a lista ugyanazt mutassa.
  */
 data class SessionGroup(
-    /** A mappa egységesített útvonala; a csoport azonosítója. Üres mappánál [SessionGroups.UNFILED_KEY]. */
+    /** A csoport azonosítója (projekt vagy mappa); ezt jegyzi meg az összecsukás. */
     val key: String,
     /** A mappa neve (az útvonal utolsó eleme). */
     val name: String,
@@ -25,36 +25,53 @@ data class SessionGroup(
  */
 object SessionGroups {
 
-    /** A mappa nélküli beszélgetések kulcsa (nem ütközik valódi útvonallal). */
+    /** A mappa nélküli beszélgetések kulcsa (nem ütközik valódi azonosítóval). */
     const val UNFILED_KEY = "\u0000unfiled"
 
     const val DEFAULT_UNFILED_NAME = "Mappa nélkül"
 
+    private const val PROJECT_PREFIX = "p:"
+    private const val DIRECTORY_PREFIX = "d:"
+
     /**
-     * Csoportokba rendezés. A csoportok a legfrissebb beszélgetés szerint
-     * csökkenő sorrendben jönnek, a csoportokon belül is a legfrissebb elöl.
+     * Csoportokba rendezés. A gép projektjei ([roots]: projektazonosító ->
+     * gyökérmappa) szerint csoportosítunk, hogy ugyanazok legyenek a
+     * csoportok, mint a gépen. Ha egy beszélgetéshez nincs projekt, a mappája
+     * alapján kerül csoportba.
+     *
+     * A csoportok a legfrissebb beszélgetés szerint csökkenő sorrendben
+     * jönnek, a csoportokon belül is a legfrissebb elöl.
      */
     fun from(
         sessions: List<SessionSummary>,
+        roots: Map<String, String> = emptyMap(),
         unfiledName: String = DEFAULT_UNFILED_NAME
     ): List<SessionGroup> {
-        val byKey = LinkedHashMap<String, MutableList<SessionSummary>>()
+        val buckets = LinkedHashMap<String, Bucket>()
         for (session in sessions) {
-            val key = keyOf(session.directory)
-            byKey.getOrPut(key) { mutableListOf() }.add(session)
+            val key = keyFor(session.directory, session.projectID)
+            val bucket = buckets.getOrPut(key) { Bucket() }
+            bucket.sessions.add(session)
+            if (session.directory.isNotBlank()) bucket.paths.add(normalize(session.directory))
         }
 
-        return byKey.map { (key, list) ->
-            val sorted = list.sortedByDescending { it.updatedAt }
+        return buckets.map { (key, bucket) ->
+            val sorted = bucket.sessions.sortedByDescending { it.updatedAt }
+            val projectId = if (key.startsWith(PROJECT_PREFIX)) key.removePrefix(PROJECT_PREFIX) else ""
+            val root = roots[projectId]?.takeIf { it.isNotBlank() }?.let { normalize(it) }
+            // A gyökér az irányadó; ha nincs, a csoport legrövidebb útvonala.
+            val path = root ?: bucket.paths.minByOrNull { it.length }.orEmpty()
+
             val name: String
             val parent: String
-            if (key == UNFILED_KEY) {
+            if (key == UNFILED_KEY || path.isBlank()) {
                 name = unfiledName
                 parent = ""
             } else {
-                name = nameOf(key)
-                parent = parentOf(key)
+                name = nameOf(path)
+                parent = parentOf(path)
             }
+
             SessionGroup(
                 key = key,
                 name = name,
@@ -68,34 +85,46 @@ object SessionGroups {
         )
     }
 
-    /** Egységes kulcs: perjel egységesítés, felesleges záró elválasztó levágása. */
-    fun keyOf(directory: String): String {
+    /** A csoport kulcsa: a projekt, ha van; különben a mappa. */
+    fun keyFor(directory: String, projectID: String): String {
+        val project = projectID.trim()
+        if (project.isNotEmpty()) return PROJECT_PREFIX + project
+        if (directory.isBlank()) return UNFILED_KEY
+        return DIRECTORY_PREFIX + normalize(directory)
+    }
+
+    /** Egységes útvonal: perjel egységesítés, felesleges záró elválasztó levágása. */
+    fun normalize(directory: String): String {
         var dir = directory.trim().replace('/', '\\')
         while (dir.length > 3 && dir.endsWith("\\")) dir = dir.dropLast(1)
         if (dir == "\\") dir = ""
-        return if (dir.isBlank()) UNFILED_KEY else dir
+        return dir
     }
 
     /** Az útvonal utolsó eleme, pl. C:\Users\A\projekt -> projekt. */
-    fun nameOf(key: String): String {
-        if (key == UNFILED_KEY) return DEFAULT_UNFILED_NAME
-        val parts = key.split('\\').filter { it.isNotEmpty() }
-        return parts.lastOrNull() ?: key
+    fun nameOf(path: String): String {
+        if (path.isBlank() || path == UNFILED_KEY) return DEFAULT_UNFILED_NAME
+        val parts = path.split('\\').filter { it.isNotEmpty() }
+        return parts.lastOrNull() ?: path
     }
 
     /**
      * A szülőmappa, pl. C:\Users\A\projekt -> C:\Users\A.
-     * A meghajtó gyökerét C:\ alakban adja vissza.
+     * A meghajtó gyökerénél nincs értelmes szülő, ezért üres.
      */
-    fun parentOf(key: String): String {
-        if (key == UNFILED_KEY) return ""
-        // A meghajtó gyökerénél nincs értelmes szülő (a név maga a meghajtó).
-        if (key.length == 3 && key[1] == ':' && key[2] == '\\') return ""
-        val index = key.lastIndexOf('\\')
+    fun parentOf(path: String): String {
+        if (path.isBlank() || path == UNFILED_KEY) return ""
+        if (path.length == 3 && path[1] == ':' && path[2] == '\\') return ""
+        val index = path.lastIndexOf('\\')
         if (index <= 0) {
-            return if (key.length == 2 && key[1] == ':') "$key\\" else ""
+            return if (path.length == 2 && path[1] == ':') "$path\\" else ""
         }
-        val parent = key.substring(0, index)
+        val parent = path.substring(0, index)
         return if (parent.length == 2 && parent[1] == ':') "$parent\\" else parent
+    }
+
+    private class Bucket {
+        val sessions = mutableListOf<SessionSummary>()
+        val paths = mutableSetOf<String>()
     }
 }
