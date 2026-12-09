@@ -13,6 +13,7 @@ object Prefs {
     private const val KEY_AUTO_RUN = "auto_run_commands"
     private const val KEY_NEW_CHAT_DIR = "new_chat_dir"
     private const val KEY_LAST_HOST = "last_host"
+    private const val KEY_COLLAPSED_GROUPS = "collapsed_groups"
 
     private fun sp(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -55,6 +56,16 @@ object Prefs {
 
     fun setLastHost(context: Context, host: String) {
         sp(context).edit().putString(KEY_LAST_HOST, host).apply()
+    }
+
+    /** A felhasználó által összecsukott mappacsoportok kulcsai. */
+    fun collapsedGroups(context: Context): Set<String> =
+        sp(context).getStringSet(KEY_COLLAPSED_GROUPS, emptySet())?.toSet() ?: emptySet()
+
+    fun setGroupCollapsed(context: Context, key: String, collapsed: Boolean) {
+        val current = collapsedGroups(context).toMutableSet()
+        if (collapsed) current.add(key) else current.remove(key)
+        sp(context).edit().putStringSet(KEY_COLLAPSED_GROUPS, current).apply()
     }
 
     fun save(context: Context, host: String, token: String) {        val auto = autoRunCommands(context)

@@ -34,6 +34,9 @@ class SessionsActivity : AppCompatActivity() {
     private var query: String = ""
     private var loadedOnce = false
 
+    /** A felhasználó által összecsukott mappacsoportok. */
+    private val collapsedGroups = mutableSetOf<String>()
+
     /** Az utolsó betöltés nem sikerült (pl. nem fut a gép). */
     private var loadFailed = false
 
@@ -60,12 +63,16 @@ class SessionsActivity : AppCompatActivity() {
         searchInput = findViewById(R.id.searchInput)
         clearSearch = findViewById(R.id.clearSearch)
 
+        collapsedGroups.addAll(Prefs.collapsedGroups(this))
+
         adapter = SessionsAdapter(
-            onClick = { session -> openChat(session) },
-            onLongClick = { session -> showSessionMenu(session) }
+            onChatClick = { session -> openChat(session) },
+            onChatLongClick = { session -> showSessionMenu(session) },
+            onHeaderClick = { group -> toggleGroup(group) }
         )
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
+        list.addItemDecoration(StickyGroupHeaderDecoration(adapter))
         list.setHasFixedSize(false)
 
         swipe.setColorSchemeColors(getColor(R.color.accent))
@@ -142,7 +149,7 @@ class SessionsActivity : AppCompatActivity() {
                 it.title.lowercase().contains(q) || it.directory.lowercase().contains(q)
             }
         }
-        adapter.update(filtered)
+        adapter.update(buildRows(filtered))
 
         val showEmpty = filtered.isEmpty()
         emptyState.visibility = if (showEmpty) View.VISIBLE else View.GONE
@@ -154,6 +161,34 @@ class SessionsActivity : AppCompatActivity() {
         } else {
             emptyText.setText(R.string.empty_sessions)
         }
+    }
+
+    /**
+     * Mappánkénti sorok. A csoportok a legfrissebb beszélgetés szerint
+     * követik egymást, mint a gépen. Keresésnél minden találat látszik
+     * (a csukott csoportok is kinyílnak), hogy semmi ne tűnjön el.
+     */
+    private fun buildRows(sessions: List<SessionSummary>): List<SessionRow> {
+        val rows = mutableListOf<SessionRow>()
+        val groups = SessionGroups.from(sessions, getString(R.string.group_unfiled))
+        for (group in groups) {
+            val collapsed = query.isEmpty() && collapsedGroups.contains(group.key)
+            rows.add(SessionRow.Header(group, collapsed))
+            if (!collapsed) group.sessions.forEach { rows.add(SessionRow.Chat(it)) }
+        }
+        return rows
+    }
+
+    /** Mappacsoport összecsukása vagy kibontása; az állapot megjegyződik. */
+    private fun toggleGroup(group: SessionGroup) {
+        if (query.isNotEmpty()) return
+        setGroupCollapsed(group.key, !collapsedGroups.contains(group.key))
+    }
+
+    private fun setGroupCollapsed(key: String, collapsed: Boolean) {
+        if (collapsed) collapsedGroups.add(key) else collapsedGroups.remove(key)
+        Prefs.setGroupCollapsed(this, key, collapsed)
+        applyFilter()
     }
 
     private fun loadSessions(showSpinner: Boolean) {
@@ -198,6 +233,9 @@ class SessionsActivity : AppCompatActivity() {
                 val session = Conn.api(this@SessionsActivity)
                     .createSession(getString(R.string.new_chat), directory)
                 if (directory.isNotBlank()) Prefs.setNewChatDirectory(this@SessionsActivity, directory)
+                // Az új beszélgetés mappája legyen nyitva, hogy rögtön látszódjon.
+                val key = SessionGroups.keyOf(directory)
+                if (collapsedGroups.contains(key)) setGroupCollapsed(key, false)
                 openChat(session)
             } catch (e: ApiException) {
                 Toast.makeText(this@SessionsActivity, e.message, Toast.LENGTH_LONG).show()

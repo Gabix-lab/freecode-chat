@@ -186,6 +186,7 @@ indítod.
 | **Ceruza ikon** (a chat fejlécében) | Beszélgetés átnevezése. A cím a gépen is megváltozik. |
 | **Kuka ikon** (a chat fejlécében) | Beszélgetés törlése. A gépről is törlődik, és nem vonható vissza. |
 | Hosszú nyomás egy beszélgetésen (listában) | Menü: **Átnevezés** vagy **Törlés**. |
+| **Mappafejléc** (listában) | A beszélgetések mappánként vannak csoportosítva, ahogy a gépen. A fejlécen látszik a mappa neve és útja, mellette a benne lévő beszélgetések száma. Koppintással össze- és kicsukható; görgetésnél felül marad. |
 | **Másolás** (válasz alatt) | A válasz a vágólapra kerül. |
 
 ### Gondolkodik…

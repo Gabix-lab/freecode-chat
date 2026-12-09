@@ -156,6 +156,11 @@ képernyőn – a kód mezőt hagyd üresen, a párosítás megmarad.
   hogy nincs beszélgetés).
 - A gépen futó összes beszélgetés listája (futó beszélgetés jelölése
   „Fut” jelvénnyel).
+- **Mappánkénti csoportosítás, mint a gépen:** a beszélgetések a gépük
+  (projektmappájuk) szerint vannak rendezve. A fejlécen a mappa neve és útja,
+  valamint a beszélgetések száma látszik; koppintással összecsukható, és
+  görgetésnél a fejléc felül marad. A csoportok a legfrissebb beszélgetés
+  szerint követik egymást.
 - **Közös beszélgetéslista:** a telefon ugyanazt az adatbázist használja, mint
   a gépen futó Freecode, ezért a telefonon indított beszélgetés a gépen is
   megjelenik, és a gépen indított chat a telefonon is látszik. Az új chat a

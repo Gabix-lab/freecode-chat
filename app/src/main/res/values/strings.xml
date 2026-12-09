@@ -51,6 +51,11 @@
     <string name="err_bad_code">Érvénytelen vagy lejárt kód. A gépen indítsd újra az „Inditas” fájlt, és írd be az új kódot.</string>
     <string name="err_unreachable">Nem érhető el a gép ezen a címen. Ellenőrizd, hogy fut a fekete ablak, és hogy jó címet írtál be.</string>
 
+    <!-- Mappánkénti csoportosítás -->
+    <string name="group_unfiled">Mappa nélkül</string>
+    <string name="group_expand">„%1$s” kibontása</string>
+    <string name="group_collapse">„%1$s” összecsukása</string>
+
     <string name="empty_sessions">Még nincs beszélgetés. Indíts egyet az „Új beszélgetés” gombbal.</string>
     <string name="empty_offline">Nem érhető el a gép. Indítsd el a gépen az „Inditas.bat” fájlt, és ellenőrizd a címet a Kapcsolat képernyőn.</string>
     <string name="empty_search">Nincs találat erre: %1$s</string>
