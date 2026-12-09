@@ -3,7 +3,8 @@
 Ez az Android-alkalmazás a **számítógépeden futó** Freecode (OpenCode)
 szolgáltatáshoz kapcsolódik a helyi hálózaton (Wi-Fi). A telefonon ugyanazokat a
 beszélgetéseket látod, mint a gépen, és ugyanabba a chatbe tudsz írni – a válasz
-élőben jelenik meg, az eszközhívásokkal együtt.
+élőben jelenik meg, az eszközhívásokkal együtt. A beszélgetéseket a
+telefonról is átnevezheted, és az új chat munkamappáját kézzel is megadhatod.
 
 > **Első alkalommal ezt olvasd el:** [Használati útmutató](HASZNALAT.md) –
 > végigvezet a gépen és a telefonon is, lépésről lépésre.
@@ -17,7 +18,7 @@ beszélgetéseket látod, mint a gépen, és ugyanabba a chatbe tudsz írni – 
 A kész APK a **Releases** oldalon van:
 <https://github.com/Gabix-lab/freecode-chat/releases/latest>
 
-1. Töltsd le a **FreecodeChat-1.1.apk** fájlt a telefonra.
+1. Töltsd le a **FreecodeChat-1.2.apk** fájlt a telefonra.
 2. Nyisd meg; az Android engedélyezze az ismeretlen forrásból telepítést
    (Beállítások → Alkalmazások → Speciális hozzáférés).
 3. Indítsd el az appot. Az első képernyő három lépésben elmondja, mit kell

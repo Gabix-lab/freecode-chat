@@ -180,11 +180,12 @@ indítod.
 
 | Hol | Mit tesz |
 | --- | --- |
-| **Új beszélgetés** (lent) | Új chat indítása. Első alkalommal mappát kérdez – azt válaszd, ahol dolgozni akarsz. Hosszú nyomással bármikor válthatsz mappát. |
+| **Új beszélgetés** (lent) | Új chat indítása a legutóbbi mappában. **Hosszú nyomással** megadhatod a mappát kézzel is (a teljes útvonalat, például `C:\Users\Nev\Documents\projekt`), vagy választhatsz a legutóbbiak közül. |
 | **Korábbi üzenetek** (a chat tetején) | Régi üzenetek betöltése. Csak akkor jönnek át, ha kéred – így nem fogy a mobiladat. |
 | **Leállítás** | Megszakítja a futó választ. |
+| **Ceruza ikon** (a chat fejlécében) | Beszélgetés átnevezése. A cím a gépen is megváltozik. |
 | **Kuka ikon** (a chat fejlécében) | Beszélgetés törlése. A gépről is törlődik, és nem vonható vissza. |
-| Hosszú nyomás egy beszélgetésen (listában) | Ugyanaz a törlés gyorsabban. |
+| Hosszú nyomás egy beszélgetésen (listában) | Menü: **Átnevezés** vagy **Törlés**. |
 | **Másolás** (válasz alatt) | A válasz a vágólapra kerül. |
 
 ### Gondolkodik…

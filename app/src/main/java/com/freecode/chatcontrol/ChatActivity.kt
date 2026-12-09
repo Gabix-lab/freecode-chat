@@ -122,6 +122,7 @@ class ChatActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.backButton).setOnClickListener { finish() }
         sendButton.setOnClickListener { send() }
         findViewById<TextView>(R.id.stopButton).setOnClickListener { stopRun() }
+        findViewById<ImageButton>(R.id.renameButton).setOnClickListener { showRenameChat() }
         findViewById<ImageButton>(R.id.deleteButton).setOnClickListener { confirmDeleteChat() }
         scrollDownButton.setOnClickListener { scrollToBottom() }
 
@@ -744,6 +745,68 @@ class ChatActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 choicePanel.showError(e.message ?: "A válasz küldése nem sikerült.")
+            }
+        }
+    }
+
+    /** Átnevezés: a cím a gépen is megváltozik, mert ugyanaz a beszélgetés. */
+    private fun showRenameChat() {
+        val view = layoutInflater.inflate(R.layout.dialog_rename, null)
+        val layout = view.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.titleLayout)
+        val input = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.titleInput)
+        input.setText(title)
+        input.setSelection(input.text?.length ?: 0)
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.rename_chat)
+            .setView(view)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save, null)
+            .create()
+
+        dialog.setOnShowListener {
+            // Saját kezelés, hogy hibánál ne záruljon be az ablak.
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val newTitle = input.text?.toString()?.trim().orEmpty()
+                    if (newTitle.isBlank()) {
+                        layout.error = getString(R.string.err_title_missing)
+                        return@setOnClickListener
+                    }
+                    if (newTitle == title) {
+                        dialog.dismiss()
+                        return@setOnClickListener
+                    }
+                    dialog.dismiss()
+                    renameChat(newTitle)
+                }
+        }
+        dialog.show()
+    }
+
+    private fun renameChat(newTitle: String) {
+        lifecycleScope.launch {
+            try {
+                Conn.api(this@ChatActivity).renameSession(sessionId, newTitle)
+                title = newTitle
+                findViewById<TextView>(R.id.chatTitle).text = newTitle
+                android.widget.Toast.makeText(
+                    this@ChatActivity,
+                    getString(R.string.chat_renamed),
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            } catch (e: ApiException) {
+                android.widget.Toast.makeText(
+                    this@ChatActivity,
+                    e.message ?: getString(R.string.rename_failed),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(
+                    this@ChatActivity,
+                    getString(R.string.rename_failed),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

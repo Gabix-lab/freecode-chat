@@ -62,7 +62,7 @@ class SessionsActivity : AppCompatActivity() {
 
         adapter = SessionsAdapter(
             onClick = { session -> openChat(session) },
-            onLongClick = { session -> confirmDelete(session) }
+            onLongClick = { session -> showSessionMenu(session) }
         )
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
@@ -227,32 +227,159 @@ class SessionsActivity : AppCompatActivity() {
         }
     }
 
-    /** Mappaválasztó a legutóbbi beszélgetések mappáiból. */
+    /** Mappaválasztó: legutóbbi mappák vagy kézzel beírt útvonal. */
     private fun chooseDirectory() {
         if (!Prefs.isPaired(this)) {
             openPairing()
             return
         }
-        val dirs = allSessions.map { it.directory }
+        val view = layoutInflater.inflate(R.layout.dialog_new_chat_folder, null)
+        val layout = view.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.folderLayout)
+        val input = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.folderInput)
+        val recentLabel = view.findViewById<View>(R.id.recentLabel)
+        val recentContainer = view.findViewById<android.widget.LinearLayout>(R.id.recentContainer)
+
+        // Ha már van beállított mappa, azt ajánljuk fel szerkesztésre.
+        input.setText(chosenDirectory())
+        input.setSelection(input.text?.length ?: 0)
+
+        val recent = allSessions.map { it.directory }
             .filter { it.isNotBlank() }
             .distinct()
-            .take(8)
-        if (dirs.isEmpty()) {
-            createSession()
-            return
+            .take(5)
+        if (recent.isEmpty()) {
+            recentLabel.visibility = View.GONE
+        } else {
+            for (dir in recent) {
+                val row = TextView(this).apply {
+                    text = dir
+                    textSize = 13f
+                    setTextColor(getColor(R.color.accent))
+                    setPadding(0, dp(10), 0, dp(10))
+                    setOnClickListener {
+                        input.setText(dir)
+                        input.setSelection(dir.length)
+                        layout.error = null
+                    }
+                }
+                recentContainer.addView(row)
+            }
         }
-        val current = Prefs.newChatDirectory(this)
-        val labels = dirs.map { it.replace('\\', '/') }.toTypedArray()
-        val checked = dirs.indexOf(current).coerceAtLeast(0)
-        androidx.appcompat.app.AlertDialog.Builder(this)
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.choose_folder)
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                Prefs.setNewChatDirectory(this, dirs[which])
-                dialog.dismiss()
-                createSession()
+            .setView(view)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.create, null)
+            .create()
+
+        dialog.setOnShowListener {
+            // Saját kezelés, hogy hibánál ne záruljon be az ablak.
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val dir = normalizeDirectory(input.text?.toString().orEmpty())
+                    if (dir.isBlank()) {
+                        layout.error = getString(R.string.err_folder_missing)
+                        return@setOnClickListener
+                    }
+                    if (!looksLikePath(dir)) {
+                        layout.error = getString(R.string.err_folder_invalid)
+                        return@setOnClickListener
+                    }
+                    Prefs.setNewChatDirectory(this, dir)
+                    dialog.dismiss()
+                    createSession()
+                }
+        }
+        dialog.show()
+    }
+
+    /** Egységes formára hozza az útvonalat (a gépen Windows-os). */
+    private fun normalizeDirectory(raw: String): String {
+        var dir = raw.trim().trim('"').replace('/', '\\')
+        // A végén lévő visszaperjel nem kell, kivéve a meghajtó gyökerét.
+        while (dir.length > 3 && dir.endsWith("\\")) dir = dir.dropLast(1)
+        return dir
+    }
+
+    /** Abszolút útvonal-e: C:\valami, \\hálózat\valami vagy /valami. */
+    private fun looksLikePath(dir: String): Boolean =
+        Regex("""^[A-Za-z]:\\.+""").matches(dir) ||
+            Regex("""^\\\\[^\\]+""").matches(dir) ||
+            Regex("""^/.+""").matches(dir)
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    /** Hosszú nyomás: átnevezés vagy törlés. */
+    private fun showSessionMenu(session: SessionSummary) {
+        val options = arrayOf(getString(R.string.rename_chat), getString(R.string.delete_chat))
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(session.title)
+            .setItems(options) { _, which ->
+                if (which == 0) showRenameDialog(session) else confirmDelete(session)
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    /** Átnevezés: a cím a gépen is megváltozik. */
+    private fun showRenameDialog(session: SessionSummary) {
+        val view = layoutInflater.inflate(R.layout.dialog_rename, null)
+        val layout = view.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.titleLayout)
+        val input = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.titleInput)
+        input.setText(session.title)
+        input.setSelection(input.text?.length ?: 0)
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.rename_chat)
+            .setView(view)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save, null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val newTitle = input.text?.toString()?.trim().orEmpty()
+                    if (newTitle.isBlank()) {
+                        layout.error = getString(R.string.err_title_missing)
+                        return@setOnClickListener
+                    }
+                    if (newTitle == session.title) {
+                        dialog.dismiss()
+                        return@setOnClickListener
+                    }
+                    dialog.dismiss()
+                    renameSession(session, newTitle)
+                }
+        }
+        dialog.show()
+    }
+
+    private fun renameSession(session: SessionSummary, newTitle: String) {
+        lifecycleScope.launch {
+            try {
+                Conn.api(this@SessionsActivity).renameSession(session.id, newTitle)
+                allSessions = allSessions.map {
+                    if (it.id == session.id) it.copy(title = newTitle) else it
+                }
+                applyFilter()
+                Toast.makeText(
+                    this@SessionsActivity,
+                    getString(R.string.chat_renamed),
+                    Toast.LENGTH_SHORT
+                ).show()
+            } catch (e: ApiException) {
+                Toast.makeText(this@SessionsActivity, e.message, Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this@SessionsActivity,
+                    getString(R.string.rename_failed),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     /** Törlés megerősítéssel; a művelet a gépen is töröl. */

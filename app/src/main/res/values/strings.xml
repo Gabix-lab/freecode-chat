@@ -71,6 +71,24 @@
     <string name="cancel">Mégsem</string>
     <string name="delete_failed">A törlés nem sikerült.</string>
     <string name="chat_deleted">Beszélgetés törölve</string>
+
+    <!-- Átnevezés -->
+    <string name="rename_chat">Átnevezés</string>
+    <string name="rename_field">Beszélgetés címe</string>
+    <string name="rename_note">A cím a gépen is megváltozik, mert ugyanaz a beszélgetés.</string>
+    <string name="rename_failed">Az átnevezés nem sikerült.</string>
+    <string name="chat_renamed">Beszélgetés átnevezve</string>
+    <string name="err_title_missing">Írd be az új címet.</string>
+    <string name="save">Mentés</string>
+    <string name="create">Létrehozás</string>
+
+    <!-- Új beszélgetés mappája -->
+    <string name="folder_body">Add meg a gép egy mappájának teljes útvonalát. A Freecode ebben a mappában fog dolgozni, és a gép is ezt látja majd.</string>
+    <string name="folder_field">Mappa útvonala</string>
+    <string name="folder_example">Például: C:\\Users\\Nev\\Documents\\projekt</string>
+    <string name="folder_recent">Legutóbbi mappák</string>
+    <string name="err_folder_missing">Írd be a mappa útvonalát.</string>
+    <string name="err_folder_invalid">Ez nem tűnik teljes útvonalnak. Például: C:\\Users\\Nev\\Documents\\projekt</string>
     <string name="copy_message">Másolás</string>
     <string name="copied">Vágólapra másolva</string>
     <string name="jump_to_latest">Ugrás a legutolsó üzenetre</string>

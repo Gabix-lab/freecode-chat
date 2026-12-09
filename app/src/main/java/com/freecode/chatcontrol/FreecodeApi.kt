@@ -107,6 +107,17 @@ class FreecodeApi(host: String, private val token: String) {
         Unit
     }
 
+    /**
+     * Beszélgetés átnevezése. A cím a gépen is megváltozik, mert ugyanaz a
+     * beszélgetés.
+     */
+    suspend fun renameSession(sessionId: String, title: String) = withIo {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) throw ApiException(400, "A cím nem lehet üres.")
+        patch("/api/session/${enc(sessionId)}", JSONObject().put("title", trimmed))
+        Unit
+    }
+
     suspend fun sessionInfo(sessionId: String): SessionSummary? = withIo {
         val body = get("/api/session/${enc(sessionId)}")
         val data = body.optJSONObject("data")
