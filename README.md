@@ -5,6 +5,9 @@ szolgáltatáshoz kapcsolódik a helyi hálózaton (Wi-Fi). A telefonon ugyanazo
 beszélgetéseket látod, mint a gépen, és ugyanabba a chatbe tudsz írni – a válasz
 élőben jelenik meg, az eszközhívásokkal együtt.
 
+> **Első alkalommal ezt olvasd el:** [Használati útmutató](HASZNALAT.md) –
+> végigvezet a gépen és a telefonon is, lépésről lépésre.
+
 ![Első lépések](artifacts/onboarding-1.png "width=270")
 ![Cím és kód](artifacts/onboarding-2.png "width=270")
 ![Beszélgetések](artifacts/sessions.png "width=270")
