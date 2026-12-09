@@ -130,6 +130,16 @@ if ($Stop) {
 
 $password = Get-Password
 
+# Ugyanaz az adatbázis, amit a gépen futó Freecode használ: a beszélgetések
+# közösek, a telefonon indított chat a gépen is megjelenik.
+$desktopData = Join-Path $env:USERPROFILE ".freecode\native\data"
+if (Test-Path $desktopData) {
+    $env:XDG_DATA_HOME = $desktopData
+    $env:XDG_CONFIG_HOME = Join-Path $env:USERPROFILE ".freecode\native\desktop\config"
+    $env:XDG_STATE_HOME = Join-Path $env:USERPROFILE ".freecode\native\desktop\state"
+    $env:XDG_CACHE_HOME = Join-Path $env:USERPROFILE ".freecode\native\desktop\cache"
+}
+
 if (-not $OnlyCode) {
     if (Test-Server -p $Port) {
         Write-Host "A szerver már fut a(z) $Port porton." -ForegroundColor Yellow

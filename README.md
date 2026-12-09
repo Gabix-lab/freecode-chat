@@ -156,6 +156,11 @@ képernyőn – a kód mezőt hagyd üresen, a párosítás megmarad.
   hogy nincs beszélgetés).
 - A gépen futó összes beszélgetés listája (futó beszélgetés jelölése
   „Fut” jelvénnyel).
+- **Közös beszélgetéslista:** a telefon ugyanazt az adatbázist használja, mint
+  a gépen futó Freecode, ezért a telefonon indított beszélgetés a gépen is
+  megjelenik, és a gépen indított chat a telefonon is látszik. Az új chat a
+  legutóbbi beszélgetés ügynök- és modellbeállítását kapja, hogy a gép ugyanúgy
+  tudja folytatni.
 - **Kis mobiladat:** a chat megnyitásakor csak a legutóbbi üzenetek jönnek át,
   a válasz közben pedig csak a legfrissebb pár üzenet frissül – egy teljes
   válasz így néhány KB, nem több MB. A régebbi üzeneteket a lista tetején

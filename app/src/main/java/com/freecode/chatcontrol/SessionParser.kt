@@ -11,7 +11,11 @@ data class SessionSummary(
     val updatedAt: Long,
     val running: Boolean,
     /** A beszélgetés engedélyszabálya mindent enged (nincs külön engedélykérés). */
-    val allowAll: Boolean = false
+    val allowAll: Boolean = false,
+    /** A gépen beállított ügynök és modell; új beszélgetésnél ezt adjuk át. */
+    val agent: String = "",
+    val modelProvider: String = "",
+    val modelId: String = ""
 )
 
 /** Egy eszközhívás összefoglalója a chatben. */
@@ -64,6 +68,7 @@ object SessionParser {
             val busy = time.optLong("busy", 0L)
             val idle = time.optLong("idle", 0L)
             val dir = s.optJSONObject("location")?.optString("directory").orEmpty()
+            val model = s.optJSONObject("model")
             result.add(
                 SessionSummary(
                     id = s.optString("id"),
@@ -71,7 +76,10 @@ object SessionParser {
                     directory = dir,
                     updatedAt = time.optLong("updated", time.optLong("created", 0L)),
                     running = busy > idle,
-                    allowAll = isAllowAll(s.opt("permissions"))
+                    allowAll = isAllowAll(s.opt("permissions")),
+                    agent = s.optString("agent"),
+                    modelProvider = model?.optString("providerID").orEmpty(),
+                    modelId = model?.optString("id").orEmpty()
                 )
             )
         }

@@ -96,6 +96,23 @@ class FreecodeApi(host: String, private val token: String) {
         if (directory.isNotBlank()) {
             payload.put("location", JSONObject().put("directory", directory))
         }
+        // A gépen létrehozott beszélgetésekhez hasonlóan legyen ügynök és modell,
+        // különben a gép nem tudja ugyanúgy folytatni. A legutóbbi beszélgetésből
+        // vesszük át, mert azon a gépen már be van állítva.
+        runCatching {
+            val latest = SessionParser
+                .parseSessions(get("/api/session?limit=1&order=desc&archived=false&parentID=null"))
+                .firstOrNull()
+            if (latest != null) {
+                if (latest.agent.isNotBlank()) payload.put("agent", latest.agent)
+                if (latest.modelId.isNotBlank() && latest.modelProvider.isNotBlank()) {
+                    payload.put(
+                        "model",
+                        JSONObject().put("id", latest.modelId).put("providerID", latest.modelProvider)
+                    )
+                }
+            }
+        }
         val body = post("/api/session", payload)
         SessionParser.parseSessions(JSONObject().put("data", org.json.JSONArray().put(body.getJSONObject("data"))))
             .firstOrNull() ?: throw ApiException(500, "Nem jött létre a beszélgetés.")

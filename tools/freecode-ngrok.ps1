@@ -90,6 +90,18 @@ function Get-BasicAuth([string]$Password) {
     return "Basic " + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("opencode:$Password"))
 }
 
+# A gépen futó Freecode asztali app ugyanazt az adatbázist használja, amit
+# mi is beállítunk: így a telefonon indított beszélgetés a gépen is ott van,
+# és a gépen indított chat a telefonon is megjelenik.
+function Use-DesktopData {
+    $data = Join-Path $env:USERPROFILE ".freecode\native\data"
+    if (-not (Test-Path $data)) { return }
+    $env:XDG_DATA_HOME = $data
+    $env:XDG_CONFIG_HOME = Join-Path $env:USERPROFILE ".freecode\native\desktop\config"
+    $env:XDG_STATE_HOME = Join-Path $env:USERPROFILE ".freecode\native\desktop\state"
+    $env:XDG_CACHE_HOME = Join-Path $env:USERPROFILE ".freecode\native\desktop\cache"
+}
+
 function Stop-Tunnel {
     if (Test-Path $tunnelPid) {
         $oldPid = (Get-Content $tunnelPid -Raw).Trim()
@@ -101,7 +113,7 @@ function Stop-Tunnel {
 
 if ($Stop) {
     Stop-Tunnel
-    Write-Host "ngrok leállítva. A szerver tovább fut a helyi hálózaton." -ForegroundColor Yellow
+    Write-Host "ngrok leállítva." -ForegroundColor Yellow
     return
 }
 
@@ -153,6 +165,9 @@ if ([string]::IsNullOrWhiteSpace($Domain) -and (Test-Path $domainFile)) {
 $Domain = ($Domain -replace "^https?://", "").TrimEnd("/")
 
 # --- 4. helyi szerver ---
+# A gépen futó Freecode adatbázisát használjuk, hogy a beszélgetések közösek
+# legyenek: amit a telefonon indítasz, az a gépen is megjelenik.
+Use-DesktopData
 if (-not (Test-Server -p $Port)) {
     $cmd = Get-Command opencode -ErrorAction SilentlyContinue
     if (-not $cmd) { throw "Az 'opencode' parancs nem található ezen a gépen." }
@@ -226,8 +241,21 @@ function Test-TunnelAlive {
     return $false
 }
 
+# Az alagút ugyanarra a helyi portra mutat-e, amerre most menni akarunk.
+# Ha közben másik szerverre váltunk (pl. a gépen futó Freecode-ra), újra kell indítani.
+function Test-TunnelTarget {
+    param([string]$HostName, [int]$Port)
+    try {
+        $r = Invoke-RestMethod "http://127.0.0.1:4040/api/tunnels" -TimeoutSec 5
+        foreach ($t in $r.tunnels) {
+            if ($t.public_url -like "*$HostName*" -and $t.config.addr -match ":$Port$") { return $true }
+        }
+    } catch { }
+    return $false
+}
+
 $publicUrl = $null
-if ($Domain -and (Get-Process ngrok -ErrorAction SilentlyContinue)) {
+if ($Domain -and (Get-Process ngrok -ErrorAction SilentlyContinue) -and (Test-TunnelTarget $Domain $Port)) {
     Write-Host "Meglévő alagút ellenőrzése..." -ForegroundColor DarkGray
     if (Test-TunnelAlive $Domain) {
         $publicUrl = "https://$Domain"

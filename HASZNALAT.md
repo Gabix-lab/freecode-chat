@@ -243,6 +243,10 @@ Ha az ngrok token hibás, ezt írja ki a fekete ablak. Ilyenkor újra be kell
 
 - **A beszélgetések a gépen vannak.** A telefon csak megjeleníti és vezérli
   őket. Ha a telefonról törölsz egy beszélgetést, az a gépen is törlődik.
+- **Közös a lista.** A telefon ugyanazt az adatbázist használja, amit a gépen
+  futó Freecode. Ezért amit a telefonon indítasz, az a gépen is megjelenik
+  (a Freecode ablakában elég a beszélgetéslistát frissíteni vagy újranyitni),
+  és fordítva: a gépen indított chat a telefonon is ott van.
 - **A gépnek be kell lennie kapcsolva.** Ha a gép alszik, a telefon nem ér
   semmit el.
 - **A jelszó és a token nem kerül a telefonra.** A telefon egy külön tokent
