@@ -18,7 +18,7 @@ telefonról is átnevezheted, és az új chat munkamappáját kézzel is megadha
 A kész APK a **Releases** oldalon van:
 <https://github.com/Gabix-lab/freecode-chat/releases/latest>
 
-1. Töltsd le a **FreecodeChat-1.2.apk** fájlt a telefonra.
+1. Töltsd le az **app-release.apk** fájlt a telefonra.
 2. Nyisd meg; az Android engedélyezze az ismeretlen forrásból telepítést
    (Beállítások → Alkalmazások → Speciális hozzáférés).
 3. Indítsd el az appot. Az első képernyő három lépésben elmondja, mit kell
