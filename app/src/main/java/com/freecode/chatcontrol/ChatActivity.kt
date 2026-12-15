@@ -64,6 +64,11 @@ class ChatActivity : AppCompatActivity() {
     private var loadingMessages = false
     private var eventsAlive = false
     private var lastRefreshAt = 0L
+    private var refreshAgain = false
+    private var refreshQueued = false
+
+    /** A nyitott beszélgetést a gépen törölték; többé nem frissítünk rá. */
+    private var sessionGone = false
 
     /** Beszélgetésenként, hogy az app mit állított be az engedélyekre. */
     private val commandsPolicy = HashMap<String, Boolean>()
@@ -273,6 +278,57 @@ class ChatActivity : AppCompatActivity() {
                                 scheduleRefresh(0)
                             }
 
+                            "session.renamed" -> {
+                                val newTitle = data?.optString("title").orEmpty()
+                                if (newTitle.isNotBlank() && newTitle != title) {
+                                    title = newTitle
+                                    findViewById<TextView>(R.id.chatTitle).text = newTitle
+                                }
+                            }
+
+                            "session.moved" -> {
+                                val dir = data?.optJSONObject("location")
+                                    ?.optString("directory").orEmpty()
+                                if (dir.isNotBlank() && dir != directory) {
+                                    directory = dir
+                                    findViewById<TextView>(R.id.chatSubtitle).text = dir
+                                }
+                                scheduleRefresh(100)
+                            }
+
+                            "session.deleted" -> {
+                                if (!isFinishing && !isDestroyed) handleSessionDeleted()
+                            }
+
+                            "session.status" -> {
+                                when (data?.optJSONObject("status")?.optString("type").orEmpty()) {
+                                    "idle" -> {
+                                        running = false
+                                        awaitingReply = false
+                                        activeAssistantId = ""
+                                        updateBusyUi()
+                                        scheduleRefresh(0)
+                                    }
+                                    "busy", "retry" -> {
+                                        markRunning()
+                                        scheduleRefresh(0)
+                                    }
+                                }
+                            }
+
+                            "session.retry.scheduled",
+                            "session.step.failed" -> {
+                                markRunning()
+                                scheduleRefresh(150)
+                            }
+
+                            "session.inbox.cancelled",
+                            "session.inbox.delivery.changed",
+                            "session.metadata.updated",
+                            "session.permissions" -> {
+                                scheduleRefresh(100)
+                            }
+
                             "form.created",
                             "form.replied",
                             "form.cancelled",
@@ -291,6 +347,25 @@ class ChatActivity : AppCompatActivity() {
                 scheduleRefresh(0)
             }
         }
+    }
+
+    /**
+     * A nyitott beszélgetést a gépen (vagy a listáról) törölték. A képernyőn
+     * maradunk, de jelzést mutatunk, és a gyorsítótárat is töröljük.
+     */
+    private fun handleSessionDeleted() {
+        sessionGone = true
+        live.clear()
+        running = false
+        awaitingReply = false
+        activeAssistantId = ""
+        olderCursor = null
+        MessageCache.remove(this, sessionId)
+        rows = listOf(
+            ChatRow.Notice("deleted", "Ezt a beszélgetést a gépen törölték.", true)
+        )
+        updateOlderButton()
+        updateBusyUi()
     }
 
     /** Futásjelzés bekapcsolása eseményre (a „gondolkodik” buborék is). */
@@ -344,13 +419,28 @@ class ChatActivity : AppCompatActivity() {
 
     /** Legfeljebb ennyi időnként frissítünk a szerverről, eseményre is. */
     private fun scheduleRefresh(minGapMs: Long) {
-        if (refreshJob?.isActive == true) return
+        if (sessionGone) return
+        if (refreshJob?.isActive == true) {
+            refreshAgain = true
+            return
+        }
         val wait = (minGapMs - (System.currentTimeMillis() - lastRefreshAt)).coerceAtLeast(0)
         refreshJob = lifecycleScope.launch {
             if (wait > 0) delay(wait)
             if (rawMessages.isEmpty()) loadInitial() else refreshTail(TAIL_LIMIT)
             lastRefreshAt = System.currentTimeMillis()
+            if (refreshAgain) {
+                refreshAgain = false
+                scheduleRefresh(0)
+            }
         }
+    }
+
+    /** Ha egy kérés közben újabb változás jött, a végén rögtön pótoljuk. */
+    private fun flushQueuedRefresh() {
+        if (!refreshQueued) return
+        refreshQueued = false
+        scheduleRefresh(0)
     }
 
     /** A lista aljára fűzött, animált „gondolkodik” sor, amíg válaszra várunk. */
@@ -440,7 +530,11 @@ class ChatActivity : AppCompatActivity() {
 
     /** Az első betöltés: csak a legutóbbi üzenetek, a régiek kurzora mellett. */
     private fun loadInitial() {
-        if (loadingMessages) return
+        if (sessionGone) return
+        if (loadingMessages) {
+            refreshQueued = true
+            return
+        }
         loadingMessages = true
         lifecycleScope.launch {
             try {
@@ -456,11 +550,16 @@ class ChatActivity : AppCompatActivity() {
                 scrollToBottom()
                 saveCache()
                 // Egy hosszú válasz sok üzenetből áll, de kevés buborékot ad.
-                // Ha kevés a látható sor, húzunk még egy adagot – de csak párszor.
+                // Ha kevés a látható sor, húzunk még egy adagot - de csak párszor.
                 fillScreen()
+                flushQueuedRefresh()
             } catch (e: ApiException) {
                 loadingMessages = false
                 setConnected(false)
+                if (e.status == 404) {
+                    sessionGone = true
+                    MessageCache.remove(this@ChatActivity, sessionId)
+                }
                 val message = if (e.status == 404) {
                     "Ez a beszélgetés már nem létezik a gépen."
                 } else {
@@ -471,11 +570,13 @@ class ChatActivity : AppCompatActivity() {
                 if (e.status == 401) {
                     openPairing()
                 }
+                flushQueuedRefresh()
             } catch (e: Exception) {
                 loadingMessages = false
                 setConnected(false)
                 rows = listOf(ChatRow.Notice("err", getString(R.string.conn_error), true))
                 applyRows()
+                flushQueuedRefresh()
             }
         }
     }
@@ -486,7 +587,11 @@ class ChatActivity : AppCompatActivity() {
      * az üzenet, csak bővül), az újakat pedig a lista végére tesszük.
      */
     private fun refreshTail(limit: Int = TAIL_LIMIT) {
-        if (loadingMessages) return
+        if (sessionGone) return
+        if (loadingMessages) {
+            refreshQueued = true
+            return
+        }
         loadingMessages = true
         lifecycleScope.launch {
             try {
@@ -497,11 +602,13 @@ class ChatActivity : AppCompatActivity() {
                 setConnected(true)
                 reconcileLive()
                 render()
+                flushQueuedRefresh()
             } catch (e: ApiException) {
                 loadingMessages = false
                 setConnected(false)
                 if (e.status == 404) {
                     // A beszélgetést a gépen törölték: a gyorsítótár is mehet.
+                    sessionGone = true
                     MessageCache.remove(this@ChatActivity, sessionId)
                     rows = listOf(ChatRow.Notice(
                         "err",
@@ -511,9 +618,11 @@ class ChatActivity : AppCompatActivity() {
                     applyRows()
                 }
                 if (e.status == 401) openPairing()
+                flushQueuedRefresh()
             } catch (e: Exception) {
                 loadingMessages = false
                 setConnected(false)
+                flushQueuedRefresh()
             }
         }
     }
@@ -582,6 +691,7 @@ class ChatActivity : AppCompatActivity() {
 
     /** A lista újrarajzolása a letöltött üzenetekből és az élő szövegből. */
     private fun render() {
+        if (sessionGone) return
         rows = mergeOptimistic(
             SessionParser.parseMessagesFromList(rawMessages, liveTexts = live.snapshot())
         )
@@ -609,6 +719,7 @@ class ChatActivity : AppCompatActivity() {
 
     /** Korábbi üzenetek betöltése a kurzorral, a lista elejére. */
     private fun loadOlder() {
+        if (sessionGone) return
         val cursor = olderCursor ?: return
         if (loadingOlder || loadingMessages) return
         loadingOlder = true
@@ -655,6 +766,7 @@ class ChatActivity : AppCompatActivity() {
      * [FILL_PAGES] kört, hogy az adatforgalom kiszámítható maradjon.
      */
     private fun fillScreen(tries: Int = 0) {
+        if (sessionGone) return
         if (tries >= FILL_PAGES) return
         if (olderCursor == null) return
         if (adapter.itemCount >= MIN_ROWS_FOR_SCREEN) return
@@ -701,6 +813,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /** Csak a futás állapotát kérdezi le, ha az eseménysáv nem él. */    private fun refreshRunState() {
+        if (sessionGone) return
         lifecycleScope.launch {
             try {
                 val info = Conn.api(this@ChatActivity).sessionInfo(sessionId) ?: return@launch
@@ -1086,10 +1199,13 @@ class ChatActivity : AppCompatActivity() {
             "session.execution.interrupted",
             "session.inbox.enqueued",
             "session.inbox.delivered",
+            "session.inbox.cancelled",
+            "session.inbox.delivery.changed",
             "session.step.started",
             "session.step.first-token",
             "session.step.streamed",
             "session.step.ended",
+            "session.step.failed",
             "session.text.started",
             "session.text.delta",
             "session.text.ended",
@@ -1097,6 +1213,13 @@ class ChatActivity : AppCompatActivity() {
             "session.tool.progress",
             "session.tool.success",
             "session.tool.failed",
+            "session.status",
+            "session.retry.scheduled",
+            "session.metadata.updated",
+            "session.permissions",
+            "session.renamed",
+            "session.moved",
+            "session.deleted",
             "session.idle",
             "form.created",
             "form.replied",

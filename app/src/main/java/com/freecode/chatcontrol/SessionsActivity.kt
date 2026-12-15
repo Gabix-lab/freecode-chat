@@ -17,8 +17,11 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -47,6 +50,14 @@ class SessionsActivity : AppCompatActivity() {
 
     /** Az utolsó betöltés nem sikerült (pl. nem fut a gép). */
     private var loadFailed = false
+
+    /** Élő szinkron: a szerver eseményeire azonnal frissül a lista. */
+    private var eventsJob: Job? = null
+    private var syncJob: Job? = null
+    private var loadJob: Job? = null
+    private var reloadQueued = false
+    private var eventsSeen = false
+    private var lastSyncAt = 0L
 
     private val pairingLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -135,6 +146,24 @@ class SessionsActivity : AppCompatActivity() {
         loadSessions(true)
     }
 
+    /**
+     * Az élő szinkron csak a látható képernyőn fut: háttérben ne fogyjon a
+     * mobiladat. A képernyő elhagyásakor (pl. belépés egy chatbe) leáll.
+     */
+    override fun onStart() {
+        super.onStart()
+        if (Prefs.isPaired(this)) listenToEvents()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        eventsJob?.cancel()
+        syncJob?.cancel()
+        eventsJob = null
+        syncJob = null
+        eventsSeen = false
+    }
+
     private fun openPairing() {
         pairingLauncher.launch(Intent(this, PairingActivity::class.java))
     }
@@ -219,8 +248,13 @@ class SessionsActivity : AppCompatActivity() {
 
     private fun loadSessions(showSpinner: Boolean) {
         if (!Prefs.isPaired(this)) return
+        if (loadJob?.isActive == true) {
+            // Egy már futó kérés végén úgyis behozzuk a legfrissebb állapotot.
+            reloadQueued = true
+            return
+        }
         if (showSpinner && !swipe.isRefreshing) swipe.isRefreshing = true
-        lifecycleScope.launch {
+        loadJob = lifecycleScope.launch {
             try {
                 val api = Conn.api(this@SessionsActivity)
                 // A listát és a projektgyökereket egyszerre kérjük le:
@@ -261,7 +295,89 @@ class SessionsActivity : AppCompatActivity() {
                 statusText.text = getString(R.string.conn_error)
             } finally {
                 swipe.isRefreshing = false
+                loadJob = null
+                if (reloadQueued) {
+                    reloadQueued = false
+                    loadSessions(false)
+                }
             }
+        }
+    }
+
+    /**
+     * Élő szinkron a szerver eseményeire: ha bármi változik (új, átnevezett
+     * vagy törölt beszélgetés, futás állapota, projekt), a lista azonnal
+     * követi. A kapcsolat megszakadásakor újrapróbálunk, és közben is
+     * frissítünk, hogy semmi ne maradjon ki.
+     */
+    private fun listenToEvents() {
+        eventsJob?.cancel()
+        eventsJob = lifecycleScope.launch {
+            while (isActive) {
+                try {
+                    Conn.api(this@SessionsActivity).events(SyncEvents.LIST_TYPES).collect { event ->
+                        if (event.type == "server.connected") {
+                            // Az első csatlakozáskor az onCreate már betöltött;
+                            // csak megszakítás utáni újracsatlakozáskor pótolunk.
+                            if (eventsSeen) scheduleSync()
+                            eventsSeen = true
+                            return@collect
+                        }
+                        eventsSeen = true
+                        handleListEvent(event)
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.d(
+                        "FreecodeChat",
+                        "lista SSE vege: ${e.javaClass.simpleName}: ${e.message}"
+                    )
+                }
+                eventsSeen = false
+                if (!Prefs.isPaired(this@SessionsActivity)) break
+                scheduleSync()
+                delay(RECONNECT_MS)
+            }
+        }
+    }
+
+    /**
+     * A gyakori változásokat helyben azonnal átvezetjük, majd rövid
+     * összevonás után a szerverről pontosítunk (sorrend, futásjelzés, cache).
+     */
+    private fun handleListEvent(event: ServerEvent) {
+        val id = event.sessionId
+        when (event.type) {
+            "session.renamed" -> {
+                val newTitle = event.data?.optString("title").orEmpty()
+                if (id.isNotBlank() && newTitle.isNotBlank()) {
+                    allSessions = allSessions.map {
+                        if (it.id == id) it.copy(title = newTitle) else it
+                    }
+                    applyFilter()
+                }
+            }
+            "session.deleted" -> {
+                if (id.isNotBlank()) {
+                    allSessions = allSessions.filterNot { it.id == id }
+                    applyFilter()
+                    MessageCache.remove(this, id)
+                }
+            }
+        }
+        scheduleSync()
+    }
+
+    /**
+     * Azonnali, csendes újratöltés. A gyorsan egymás után érkező események
+     * (pl. egy futás eleje) egyetlen kéréssé olvadnak össze.
+     */
+    private fun scheduleSync() {
+        if (syncJob?.isActive == true) return
+        syncJob = lifecycleScope.launch {
+            val wait = (SYNC_GAP_MS - (System.currentTimeMillis() - lastSyncAt)).coerceAtLeast(0)
+            if (wait > 0) delay(wait)
+            lastSyncAt = System.currentTimeMillis()
+            loadSessions(false)
         }
     }
 
@@ -502,5 +618,13 @@ class SessionsActivity : AppCompatActivity() {
                 ).show()
             }
         }
+    }
+
+    companion object {
+        /** Eseményváltozások összevonása (ms): ennyivel később indul a kérés. */
+        private const val SYNC_GAP_MS = 120L
+
+        /** Megszakadt eseménysáv újrapróbálkozásának ideje. */
+        private const val RECONNECT_MS = 10_000L
     }
 }
