@@ -2,24 +2,16 @@ package com.freecode.chatcontrol
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.currentCoroutineContext
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
 class ApiException(val status: Int, message: String) : IOException(message)
 
@@ -33,15 +25,10 @@ class FreecodeApi(host: String, private val token: String) {
 
     private val authHeader: String = Credentials.basic("opencode", token)
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+    /** Közös kliens: a kapcsolatok és a TLS-munkamenet újrahasznosulnak. */
+    private val client get() = Conn.http
 
-    private val streamClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .build()
+    private val streamClient get() = Conn.streamClient()
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
@@ -50,9 +37,12 @@ class FreecodeApi(host: String, private val token: String) {
         body.has("data")
     }
 
-    suspend fun listSessions(limit: Int = 25): List<SessionSummary> = withIo {
-        val body = get("/api/session?limit=$limit&order=desc&archived=false&parentID=null")
-        SessionParser.parseSessions(body)
+    suspend fun listSessions(limit: Int = 25): List<SessionSummary> =
+        SessionParser.parseSessions(JSONObject(listSessionsRaw(limit)))
+
+    /** A beszélgetéslista nyers válasza (a listagyorsítótárhoz is). */
+    suspend fun listSessionsRaw(limit: Int = 25): String = withIo {
+        getRaw("/api/session?limit=$limit&order=desc&archived=false&parentID=null")
     }
 
     /**
@@ -60,15 +50,11 @@ class FreecodeApi(host: String, private val token: String) {
      * szerint csoportosít a gép, ezért a telefon listája is így rendeződik.
      * Kis válasz (néhány KB), és ha nem sikerül, a mappából dolgozunk.
      */
-    suspend fun listProjectRoots(): Map<String, String> = withIo {
-        val request = Request.Builder()
-            .url(baseUrl + "/api/project")
-            .header("Authorization", authHeader)
-            .header("Accept", "application/json")
-            .header(NGROK_HEADER, "1")
-            .get()
-            .build()
-        SessionParser.parseProjectRoots(executeRaw(request))
+    suspend fun listProjectRoots(): Map<String, String> =
+        SessionParser.parseProjectRoots(listProjectRootsRaw())
+
+    suspend fun listProjectRootsRaw(): String = withIo {
+        getRaw("/api/project")
     }
 
     /**
@@ -233,7 +219,7 @@ class FreecodeApi(host: String, private val token: String) {
      * [types] megadásával csak a szükséges eseményeket kérjük: a szöveg- és
      * gondolatfolyamok nélkül a mobilforgalom töredéke. Üresen minden esemény jön.
      */
-    fun events(types: List<String> = emptyList()): Flow<ServerEvent> = flow {
+    fun events(types: List<String> = emptyList()): Flow<ServerEvent> = callbackFlow {
         val query = if (types.isEmpty()) {
             ""
         } else {
@@ -245,47 +231,65 @@ class FreecodeApi(host: String, private val token: String) {
             .header("Accept", "text/event-stream")
             .header(NGROK_HEADER, "1")
             .build()
-        val response = try {
-            streamClient.newCall(request).execute()
-        } catch (e: IOException) {
-            throw ApiException(0, e.message ?: "Nincs kapcsolat a szerverrel.")
-        }
-        response.use {
-            if (!it.isSuccessful) {
-                throw ApiException(it.code, "Eseményfolyam hiba (${it.code}).")
+        val call = streamClient.newCall(request)
+        val thread = Thread({
+            try {
+                call.execute().use { response ->
+                    if (!response.isSuccessful) {
+                        close(ApiException(response.code, "Eseményfolyam hiba (${response.code})."))
+                        return@use
+                    }
+                    val source = response.body?.source()
+                    if (source == null) {
+                        close()
+                        return@use
+                    }
+                    while (!call.isCanceled()) {
+                        val line = source.readUtf8Line() ?: break
+                        if (!line.startsWith("data:")) continue
+                        val payload = line.removePrefix("data:").trim()
+                        if (payload.isEmpty()) continue
+                        val obj = runCatching { JSONObject(payload) }.getOrNull() ?: continue
+                        val type = obj.optString("type")
+                        if (type.isEmpty()) continue
+                        val data = obj.optJSONObject("data")
+                        val event = ServerEvent(
+                            type = type,
+                            sessionId = data?.optString("sessionID").orEmpty()
+                                .ifBlank {
+                                    data?.optJSONObject("form")?.optString("sessionID").orEmpty()
+                                },
+                            directory = obj.optJSONObject("location")?.optString("directory").orEmpty(),
+                            data = data
+                        )
+                        if (trySendBlocking(event).isFailure) break
+                    }
+                }
+                close()
+            } catch (e: IOException) {
+                if (call.isCanceled()) close()
+                else close(ApiException(0, e.message ?: "Nincs kapcsolat a szerverrel."))
+            } catch (e: Exception) {
+                if (call.isCanceled()) close() else close(e)
             }
-            android.util.Log.d(
-                "FreecodeChat",
-                "SSE kapcsolat: ${it.code} ${it.header("content-type")} enc=${it.header("content-encoding")}"
-            )
-            val source = it.body?.source() ?: return@use
-            while (currentCoroutineContext().isActive) {
-                val line = source.readUtf8Line() ?: break
-                if (!line.startsWith("data:")) continue
-                val payload = line.removePrefix("data:").trim()
-                if (payload.isEmpty()) continue
-                val obj = runCatching { JSONObject(payload) }.getOrNull() ?: continue
-                val type = obj.optString("type")
-                if (type.isEmpty()) continue
-                val data = obj.optJSONObject("data")
-                emit(
-                    ServerEvent(
-                        type = type,
-                        sessionId = data?.optString("sessionID").orEmpty()
-                            .ifBlank {
-                                data?.optJSONObject("form")?.optString("sessionID").orEmpty()
-                            },
-                        directory = obj.optJSONObject("location")?.optString("directory").orEmpty()
-                    )
-                )
-            }
+        }, "freecode-events")
+        thread.isDaemon = true
+        thread.start()
+        awaitClose {
+            call.cancel()
+            thread.interrupt()
         }
-    }.flowOn(Dispatchers.IO)
+    }
 
     private suspend fun <T> withIo(block: () -> T): T =
         kotlinx.coroutines.withContext(Dispatchers.IO) { block() }
 
     private fun get(path: String): JSONObject {
+        val raw = getRaw(path)
+        return if (raw.isBlank()) JSONObject() else JSONObject(raw)
+    }
+
+    private fun getRaw(path: String): String {
         val request = Request.Builder()
             .url(baseUrl + path)
             .header("Authorization", authHeader)
@@ -293,7 +297,7 @@ class FreecodeApi(host: String, private val token: String) {
             .header(NGROK_HEADER, "1")
             .get()
             .build()
-        return execute(request)
+        return executeRaw(request)
     }
 
     private fun post(path: String, payload: JSONObject): JSONObject {
@@ -423,10 +427,7 @@ class FreecodeApi(host: String, private val token: String) {
         suspend fun pair(host: String, code: String): String {
             val candidates = candidateBases(host)
             if (candidates.isEmpty()) throw ApiException(0, "Hiányzik a szerver címe.")
-            val client = OkHttpClient.Builder()
-                .connectTimeout(6, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
-                .build()
+            val client = Conn.http
             var lastError: ApiException? = null
             for (base in candidates) {
                 val request = Request.Builder()
@@ -467,7 +468,9 @@ class FreecodeApi(host: String, private val token: String) {
 data class ServerEvent(
     val type: String,
     val sessionId: String,
-    val directory: String
+    val directory: String,
+    /** Az esemény adattartalma (pl. szövegdelta, üzenetazonosító). */
+    val data: JSONObject? = null
 )
 
 /** Egy oldal üzenet a beszélgetésből, idősorrendben. */

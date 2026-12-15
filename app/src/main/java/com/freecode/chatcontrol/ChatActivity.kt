@@ -38,6 +38,11 @@ class ChatActivity : AppCompatActivity() {
     private var refreshJob: Job? = null
     private var eventsJob: Job? = null
     private var pollJob: Job? = null
+    private var liveRenderJob: Job? = null
+
+    /** Az éppen érkező válasz szövege (tokenenkénti deltákból). */
+    private val live = LiveStream()
+    private var activeAssistantId: String = ""
     private var pendingLoading = false
     private var panelWasWaiting = false
     private val suppressedChoices = mutableSetOf<String>()
@@ -156,6 +161,7 @@ class ChatActivity : AppCompatActivity() {
         eventsJob?.cancel()
         pollJob?.cancel()
         refreshJob?.cancel()
+        liveRenderJob?.cancel()
         eventsAlive = false
         // A betöltött beszélgetés megmarad, hogy visszatérve ne töltsük újra.
         saveCache()
@@ -174,6 +180,7 @@ class ChatActivity : AppCompatActivity() {
         eventsJob?.cancel()
         pollJob?.cancel()
         refreshJob?.cancel()
+        liveRenderJob?.cancel()
     }
 
     /** Az élő kapcsolat indítása: eseménysáv + biztonsági lekérdezés. */
@@ -185,10 +192,10 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /**
-     * Eseménysáv, csak a szükséges típusokra feliratkozva. A szöveg- és
-     * gondolatfolyamokat (delta) szándékosan nem kérjük: a beszélgetés
-     * tartalmát úgyis a rövid üzenet-lekérdezés adja, a folyamok viszont
-     * a legtöbb adatot mozgatnák.
+     * Eseménysáv. A válasz szövegét tokenenkénti (delta) eseményekből
+     * építjük fel, így az első szavak azonnal megjelennek; a teljes
+     * üzenetlistát csak a futás határain (eszközhívások, befejezés)
+     * kérdezzük le újra.
      */
     private fun listenToEvents() {
         eventsJob = lifecycleScope.launch {
@@ -198,23 +205,61 @@ class ChatActivity : AppCompatActivity() {
                         // Bármilyen esemény azt jelenti, hogy él a kapcsolat.
                         eventsAlive = true
                         if (event.sessionId != sessionId) return@collect
+                        val data = event.data
                         when (event.type) {
-                            "session.execution.started",
+                            "session.text.delta" -> {
+                                val id = data?.optString("assistantMessageID").orEmpty()
+                                val ordinal = data?.optInt("ordinal", 0) ?: 0
+                                val delta = data?.optString("delta").orEmpty()
+                                if (id.isNotBlank() && delta.isNotEmpty()) {
+                                    live.delta(id, ordinal, delta)
+                                    if (activeAssistantId.isBlank()) activeAssistantId = id
+                                    running = true
+                                    if (awaitingReply) awaitingReply = false
+                                    scheduleLiveRender()
+                                }
+                            }
+
+                            "session.text.started" -> {
+                                val id = data?.optString("assistantMessageID").orEmpty()
+                                if (id.isNotBlank()) activeAssistantId = id
+                                running = true
+                            }
+
+                            "session.text.ended" -> {
+                                val id = data?.optString("assistantMessageID").orEmpty()
+                                val ordinal = data?.optInt("ordinal", 0) ?: 0
+                                val text = data?.optString("text").orEmpty()
+                                if (id.isNotBlank() && text.isNotEmpty()) {
+                                    live.setText(id, ordinal, text)
+                                    scheduleLiveRender()
+                                }
+                                scheduleRefresh(200)
+                            }
+
                             "session.step.started",
-                            "session.step.first-token",
-                            "session.text.started",
-                            "session.text.ended",
-                            "session.step.ended",
+                            "session.step.first-token" -> {
+                                val id = data?.optString("assistantMessageID").orEmpty()
+                                if (id.isNotBlank()) activeAssistantId = id
+                                markRunning()
+                                scheduleRefresh(150)
+                            }
+
+                            "session.execution.started",
                             "session.inbox.enqueued",
                             "session.inbox.delivered" -> {
+                                markRunning()
+                                scheduleRefresh(150)
+                            }
+
+                            "session.step.streamed",
+                            "session.step.ended",
+                            "session.tool.called",
+                            "session.tool.success",
+                            "session.tool.failed",
+                            "session.tool.progress" -> {
                                 running = true
-                                if (!awaitingReply) {
-                                    awaitingSince = System.currentTimeMillis()
-                                    knownAssistantKeys = assistantKeys(rows)
-                                    awaitingReply = true
-                                }
-                                updateBusyUi()
-                                scheduleRefresh(STREAM_REFRESH_MS)
+                                scheduleRefresh(200)
                             }
 
                             "session.execution.succeeded",
@@ -223,6 +268,7 @@ class ChatActivity : AppCompatActivity() {
                             "session.idle" -> {
                                 running = false
                                 awaitingReply = false
+                                activeAssistantId = ""
                                 updateBusyUi()
                                 scheduleRefresh(0)
                             }
@@ -244,6 +290,30 @@ class ChatActivity : AppCompatActivity() {
                 delay(RECONNECT_MS)
                 scheduleRefresh(0)
             }
+        }
+    }
+
+    /** Futásjelzés bekapcsolása eseményre (a „gondolkodik” buborék is). */
+    private fun markRunning() {
+        val wasRunning = running
+        running = true
+        if (!awaitingReply) {
+            awaitingSince = System.currentTimeMillis()
+            knownAssistantKeys = assistantKeys(rows)
+            awaitingReply = true
+        }
+        if (!wasRunning) updateBusyUi()
+    }
+
+    /**
+     * A tokenenként érkező deltákat rövid időnként (kb. 40 ms) összevonva
+     * rajzoljuk ki, hogy ne induljon újrarajzolás minden egyes karakterért.
+     */
+    private fun scheduleLiveRender() {
+        if (liveRenderJob?.isActive == true) return
+        liveRenderJob = lifecycleScope.launch {
+            delay(LIVE_RENDER_MS)
+            render()
         }
     }
 
@@ -361,10 +431,11 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /** A betöltött üzenetek elmentése a gyorsítótárba. */
+    /** A betöltött üzenetek elmentése a gyorsítótárba (az élő szöveggel együtt). */
     private fun saveCache() {
         if (sessionId.isBlank() || rawMessages.isEmpty()) return
-        runCatching { MessageCache.save(this, sessionId, rawMessages, olderCursor) }
+        val snapshot = SessionParser.applyLive(rawMessages, live.snapshot())
+        runCatching { MessageCache.save(this, sessionId, snapshot, olderCursor) }
     }
 
     /** Az első betöltés: csak a legutóbbi üzenetek, a régiek kurzora mellett. */
@@ -380,6 +451,7 @@ class ChatActivity : AppCompatActivity() {
                 olderCursor = page.olderCursor
                 loadingMessages = false
                 setConnected(true)
+                reconcileLive()
                 render()
                 scrollToBottom()
                 saveCache()
@@ -423,6 +495,7 @@ class ChatActivity : AppCompatActivity() {
                 mergeNewest(page.messages)
                 loadingMessages = false
                 setConnected(true)
+                reconcileLive()
                 render()
             } catch (e: ApiException) {
                 loadingMessages = false
@@ -466,9 +539,52 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /** A lista újrarajzolása a letöltött üzenetekből. */
+    /**
+     * Az élő (még nem eltárolt) szöveget összeveti a szerverről frissített
+     * üzenetekkel: ha a szerver már ugyanazt a szöveget tartalmazza, az élő
+     * másolat felesleges; ha a szerver előrébb jár (pl. kimaradt delták a
+     * kapcsolat szünetében), átvesszük a hosszabb szöveget.
+     */
+    private fun reconcileLive() {
+        if (live.isEmpty()) return
+        val snapshot = live.snapshot() ?: return
+        for ((id, blocks) in snapshot) {
+            val msg = rawMessages.firstOrNull { it.optString("id") == id } ?: continue
+            if (msg.optString("type") != "assistant") continue
+            val content = msg.optJSONArray("content") ?: continue
+            val stored = ArrayList<String>()
+            for (i in 0 until content.length()) {
+                val part = content.optJSONObject(i) ?: continue
+                if (part.optString("type") == "text") {
+                    val t = part.optString("text").trim()
+                    if (t.isNotEmpty()) stored.add(t)
+                }
+            }
+            if (stored.isEmpty()) continue
+            val liveBlocks = blocks.toSortedMap().entries
+                .map { it.key to it.value.trim() }
+                .filter { it.second.isNotEmpty() }
+            if (liveBlocks.isEmpty()) continue
+            if (stored.size == liveBlocks.size) {
+                if (stored == liveBlocks.map { it.second }) {
+                    live.remove(id)
+                    continue
+                }
+                liveBlocks.forEachIndexed { index, (ordinal, liveText) ->
+                    val serverText = stored[index]
+                    if (serverText.length > liveText.length && serverText.startsWith(liveText)) {
+                        live.setText(id, ordinal, serverText)
+                    }
+                }
+            }
+        }
+    }
+
+    /** A lista újrarajzolása a letöltött üzenetekből és az élő szövegből. */
     private fun render() {
-        rows = mergeOptimistic(SessionParser.parseMessagesFromList(rawMessages))
+        rows = mergeOptimistic(
+            SessionParser.parseMessagesFromList(rawMessages, liveTexts = live.snapshot())
+        )
         // Ha már megjelent az új válasz, nincs miért „gondolkodik” buborék.
         if (awaitingReply && assistantKeys(rows) != knownAssistantKeys) {
             awaitingReply = false
@@ -609,7 +725,18 @@ class ChatActivity : AppCompatActivity() {
             pendingText = null
             return fetched
         }
-        return fetched + ChatRow.User("pending", pending)
+        // Ha már megjelent az új válasz élő szövege, a saját kérdésünk elé kerül.
+        val liveIds = live.ids()
+        var insertAt = fetched.size
+        while (insertAt > 0) {
+            val row = fetched[insertAt - 1]
+            if (row is ChatRow.Assistant && row.key in liveIds) insertAt-- else break
+        }
+        val result = ArrayList<ChatRow>(fetched.size + 1)
+        result.addAll(fetched.subList(0, insertAt))
+        result.add(ChatRow.User("pending", pending))
+        result.addAll(fetched.subList(insertAt, fetched.size))
+        return result
     }
 
     private fun send() {
@@ -624,7 +751,7 @@ class ChatActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 Conn.api(this@ChatActivity).sendPrompt(sessionId, text)
-                scheduleRefresh(600)
+                scheduleRefresh(250)
             } catch (e: Exception) {
                 endWaiting()
                 pendingText = null
@@ -646,7 +773,7 @@ class ChatActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
             endWaiting()
-            scheduleRefresh(400)
+            scheduleRefresh(200)
         }
     }
 
@@ -671,7 +798,7 @@ class ChatActivity : AppCompatActivity() {
                     pendingLoading = false
                     delay(500)
                     refreshPending()
-                    scheduleRefresh(STREAM_REFRESH_MS)
+                    scheduleRefresh(250)
                     return@launch
                 }
 
@@ -933,8 +1060,8 @@ class ChatActivity : AppCompatActivity() {
         private const val FILL_PAGES = 1
         private const val MIN_ROWS_FOR_SCREEN = 5
 
-        /** Válasz közben ennyi időnként frissítünk eseményre is. */
-        private const val STREAM_REFRESH_MS = 2000L
+        /** Az élő delták kirajzolásának összevonási ideje. */
+        private const val LIVE_RENDER_MS = 40L
 
         /** Válasz közben a biztonsági lekérdezés ritmusa. */
         private const val POLL_BUSY_MS = 6000L
@@ -948,8 +1075,9 @@ class ChatActivity : AppCompatActivity() {
         private const val WAIT_FALLBACK_MS = 60_000L
 
         /**
-         * Csak ezekre az eseményekre iratkozunk fel. A szöveg- és
-         * gondolatfolyamok (delta) nélkül sokkal kevesebb adat jön.
+         * Csak ezekre az eseményekre iratkozunk fel. A gondolatfolyam
+         * (reasoning.delta) nélkül kevesebb adat jön, a válasz szövegét
+         * viszont tokenenként (delta) kapjuk.
          */
         private val EVENT_TYPES = listOf(
             "session.execution.started",
@@ -960,9 +1088,15 @@ class ChatActivity : AppCompatActivity() {
             "session.inbox.delivered",
             "session.step.started",
             "session.step.first-token",
+            "session.step.streamed",
             "session.step.ended",
             "session.text.started",
+            "session.text.delta",
             "session.text.ended",
+            "session.tool.called",
+            "session.tool.progress",
+            "session.tool.success",
+            "session.tool.failed",
             "session.idle",
             "form.created",
             "form.replied",

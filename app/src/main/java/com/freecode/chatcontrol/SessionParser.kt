@@ -109,28 +109,36 @@ object SessionParser {
         return hasWildcardAllow
     }
 
-    fun parseMessagesFromList(items: List<JSONObject>, newestFirst: Boolean = false): List<ChatRow> {
-        val json = JSONObject().put("data", JSONArray(items))
-        return parseMessages(json, newestFirst)
-    }
+    fun parseMessagesFromList(items: List<JSONObject>, newestFirst: Boolean = false): List<ChatRow> =
+        parseMessagesFromList(items, newestFirst, null)
 
     /**
      * A szolgáltatás üzenetlistáját emberi olvasásra szánt sorokká alakítja.
      * [newestFirst] esetén a lista legújabb elöl van, ezért fordítva dolgozzuk fel.
+     *
+     * [liveTexts]: az éppen érkező válasz szövege üzenetazonosítónként és
+     * blokkonként. Ha egy üzenethez van élő szöveg, az szerepel a szerveren
+     * már elmentett (esetleg régebbi) szöveg helyett – így a válasz azonnal,
+     * tokenenként jelenik meg, és frissítéskor sem ugrik vissza.
      */
-    fun parseMessages(json: JSONObject, newestFirst: Boolean = false): List<ChatRow> {
-        val data = json.optJSONArray("data") ?: JSONArray()
-        val indices = if (newestFirst) (data.length() - 1 downTo 0).toList() else (0 until data.length()).toList()
+    fun parseMessagesFromList(
+        items: List<JSONObject>,
+        newestFirst: Boolean = false,
+        liveTexts: Map<String, Map<Int, String>>? = null
+    ): List<ChatRow> {
         val rows = ArrayList<ChatRow>()
         var current: ChatRow.Assistant? = null
+        val seenLive = HashSet<String>()
 
         fun flush() {
             current?.let { if (!it.isEmpty) rows.add(it) }
             current = null
         }
 
+        val count = items.size
+        val indices = if (newestFirst) (count - 1 downTo 0) else (0 until count)
         for (i in indices) {
-            val m = data.optJSONObject(i) ?: continue
+            val m = items[i]
             when (m.optString("type")) {
                 "user" -> {
                     flush()
@@ -141,14 +149,20 @@ object SessionParser {
                 }
 
                 "assistant" -> {
-                    val entry = current ?: ChatRow.Assistant(m.optString("id")).also { current = it }
+                    val id = m.optString("id")
+                    val entry = current ?: ChatRow.Assistant(id).also { current = it }
+                    val live = liveTexts?.get(id)
+                    if (live != null) seenLive.add(id)
                     val content = m.optJSONArray("content") ?: JSONArray()
                     for (c in 0 until content.length()) {
                         val part = content.optJSONObject(c) ?: continue
                         when (part.optString("type")) {
                             "text" -> {
-                                val t = part.optString("text").trim()
-                                if (t.isNotEmpty()) entry.texts.add(t)
+                                // Élő szöveg esetén a szerver régi szövege nem kell.
+                                if (live == null) {
+                                    val t = part.optString("text").trim()
+                                    if (t.isNotEmpty()) entry.texts.add(t)
+                                }
                             }
 
                             "tool" -> {
@@ -161,6 +175,12 @@ object SessionParser {
                                     )
                                 )
                             }
+                        }
+                    }
+                    if (live != null) {
+                        for ((_, block) in live.toSortedMap()) {
+                            val t = block.trim()
+                            if (t.isNotEmpty()) entry.texts.add(t)
                         }
                     }
                 }
@@ -184,8 +204,87 @@ object SessionParser {
                 }
             }
         }
+        // Olyan élő válasz, amely még nem szerepel a szerver üzenetlistájában:
+        // külön buborékként a lista végére kerül, hogy azonnal látszódjon.
+        if (!liveTexts.isNullOrEmpty()) {
+            for ((id, blocks) in liveTexts) {
+                if (id in seenLive) continue
+                val texts = blocks.toSortedMap().values
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                if (texts.isEmpty()) continue
+                flush()
+                rows.add(ChatRow.Assistant(id).apply { this.texts.addAll(texts) })
+            }
+        }
         flush()
         return rows
+    }
+
+    /**
+     * A szolgáltatás üzenetlistáját emberi olvasásra szánt sorokká alakítja.
+     * [newestFirst] esetén a lista legújabb elöl van, ezért fordítva dolgozzuk fel.
+     */
+    fun parseMessages(json: JSONObject, newestFirst: Boolean = false): List<ChatRow> {
+        val data = json.optJSONArray("data") ?: JSONArray()
+        val items = ArrayList<JSONObject>(data.length())
+        for (i in 0 until data.length()) {
+            data.optJSONObject(i)?.let { items.add(it) }
+        }
+        return parseMessagesFromList(items, newestFirst)
+    }
+
+    /**
+     * Az élő szöveget ráilleszti a nyers üzenetlistára (pl. gyorsítótárba
+     * mentéskor): a már meglévő üzenet szövegrészeit lecseréli, a még nem
+     * ismert üzenethez újat készít. A bemeneti listát nem módosítja.
+     */
+    fun applyLive(
+        messages: List<JSONObject>,
+        live: Map<String, Map<Int, String>>?
+    ): List<JSONObject> {
+        if (live.isNullOrEmpty()) return messages
+        val result = ArrayList<JSONObject>(messages.size + live.size)
+        val seen = HashSet<String>()
+        for (msg in messages) {
+            val id = msg.optString("id")
+            val blocks = live[id]
+            if (blocks == null || msg.optString("type") != "assistant") {
+                result.add(msg)
+                continue
+            }
+            seen.add(id)
+            val content = JSONArray()
+            val texts = blocks.entries.sortedBy { it.key }
+                .map { it.value.trim() }.filter { it.isNotEmpty() }
+            for (t in texts) content.put(JSONObject().put("type", "text").put("text", t))
+            val oldContent = msg.optJSONArray("content")
+            if (oldContent != null) {
+                for (i in 0 until oldContent.length()) {
+                    val part = oldContent.optJSONObject(i) ?: continue
+                    if (part.optString("type") == "text") continue
+                    content.put(part)
+                }
+            }
+            val copy = JSONObject(msg.toString())
+            copy.put("content", content)
+            result.add(copy)
+        }
+        for ((id, blocks) in live) {
+            if (id in seen) continue
+            val texts = blocks.entries.sortedBy { it.key }
+                .map { it.value.trim() }.filter { it.isNotEmpty() }
+            if (texts.isEmpty()) continue
+            val content = JSONArray()
+            for (t in texts) content.put(JSONObject().put("type", "text").put("text", t))
+            val msg = JSONObject()
+                .put("id", id)
+                .put("type", "assistant")
+                .put("time", JSONObject().put("created", System.currentTimeMillis()))
+                .put("content", content)
+            result.add(msg)
+        }
+        return result
     }
 
     /**

@@ -17,10 +17,36 @@ class MessageAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private val rows = mutableListOf<ChatRow>()
 
+    /**
+     * Csak a ténylegesen változott sorokat jelzi a listának. Válasz közben
+     * jellemzően egyetlen (az utolsó) buborék változik, így a többi sor nem
+     * kötődik újra és nem épül fel újra a markdown sem.
+     */
     fun update(newRows: List<ChatRow>) {
+        if (rows == newRows) return
+        val oldSize = rows.size
+        val newSize = newRows.size
+        var prefix = 0
+        val maxPrefix = minOf(oldSize, newSize)
+        while (prefix < maxPrefix && rows[prefix] == newRows[prefix]) prefix++
+        var suffix = 0
+        while (suffix < oldSize - prefix && suffix < newSize - prefix &&
+            rows[oldSize - 1 - suffix] == newRows[newSize - 1 - suffix]
+        ) suffix++
+        val removed = oldSize - prefix - suffix
+        val inserted = newSize - prefix - suffix
+
         rows.clear()
         rows.addAll(newRows)
-        notifyDataSetChanged()
+        when {
+            removed == 0 && inserted > 0 -> notifyItemRangeInserted(prefix, inserted)
+            removed > 0 && inserted == 0 -> notifyItemRangeRemoved(prefix, removed)
+            removed == inserted -> if (removed > 0) notifyItemRangeChanged(prefix, removed)
+            else -> {
+                if (removed > 0) notifyItemRangeRemoved(prefix, removed)
+                if (inserted > 0) notifyItemRangeInserted(prefix, inserted)
+            }
+        }
     }
 
     override fun getItemCount(): Int = rows.size
@@ -70,93 +96,83 @@ class MessageAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     class AssistantHolder(view: View) : RecyclerView.ViewHolder(view) {
         private val content: LinearLayout = view.findViewById(R.id.content)
         private val toolContainer: LinearLayout = view.findViewById(R.id.toolContainer)
+        private val copyButton: TextView = view.findViewById(R.id.copyButton)
+        private var lastText: String? = null
+        private var lastTools: List<ToolRow>? = null
 
         fun bind(row: ChatRow.Assistant) {
             val context = itemView.context
-            content.removeAllViews()
-            toolContainer.removeAllViews()
+            val combined = row.texts.joinToString("\n\n")
 
-            itemView.setOnLongClickListener {
-                val all = row.texts.joinToString("\n\n")
-                if (all.isNotBlank()) copyToClipboard(itemView, all)
-                true
+            // A szöveg csak akkor épül újra, ha tényleg változott (pl. streamelésnél).
+            if (combined != lastText) {
+                lastText = combined
+                content.removeAllViews()
+                if (combined.isBlank()) {
+                    content.visibility = View.GONE
+                } else {
+                    content.visibility = View.VISIBLE
+                    Markdown.render(context, content, combined)
+                }
+                itemView.setOnLongClickListener {
+                    if (combined.isNotBlank()) copyToClipboard(itemView, combined)
+                    true
+                }
+                if (combined.isNotBlank()) {
+                    copyButton.visibility = View.VISIBLE
+                    copyButton.text = "⧉ " + context.getString(R.string.copy_message)
+                    copyButton.setOnClickListener { copyToClipboard(itemView, combined) }
+                } else {
+                    copyButton.visibility = View.GONE
+                    copyButton.setOnClickListener(null)
+                }
             }
 
-            if (row.texts.isEmpty() && row.tools.isNotEmpty()) {
-                content.visibility = View.GONE
-            } else {
-                content.visibility = View.VISIBLE
-                val combined = row.texts.joinToString("\n\n")
-                Markdown.render(context, content, combined)
-            }
+            // Az eszközhívások listája ritkábban változik, mint a szöveg.
+            if (row.tools != lastTools) {
+                lastTools = row.tools.toList()
+                toolContainer.removeAllViews()
+                if (row.tools.isEmpty()) {
+                    toolContainer.visibility = View.GONE
+                } else {
+                    toolContainer.visibility = View.VISIBLE
+                    val visible = if (row.tools.size > MAX_TOOLS) row.tools.takeLast(MAX_TOOLS) else row.tools
+                    val hidden = row.tools.size - visible.size
 
-            if (row.tools.isEmpty()) {
-                toolContainer.visibility = View.GONE
-            } else {
-                toolContainer.visibility = View.VISIBLE
-                val visible = if (row.tools.size > MAX_TOOLS) row.tools.takeLast(MAX_TOOLS) else row.tools
-                val hidden = row.tools.size - visible.size
-
-                if (hidden > 0) {
-                    val summary = TextView(context).apply {
-                        text = "⋯ $hidden korábbi eszközhívás"
-                        setTextColor(context.getColor(R.color.text_muted))
-                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
+                    if (hidden > 0) {
+                        val summary = TextView(context).apply {
+                            text = "⋯ $hidden korábbi eszközhívás"
+                            setTextColor(context.getColor(R.color.text_muted))
+                            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
+                        }
+                        toolContainer.addView(summary)
                     }
-                    toolContainer.addView(summary)
-                }
 
-                for (tool in visible) {
-                    val chip = TextView(context)
-                    val icon = when {
-                        tool.isError -> "⚠"
-                        tool.isRunning -> "◌"
-                        else -> "✓"
+                    for (tool in visible) {
+                        val chip = TextView(context)
+                        val icon = when {
+                            tool.isError -> "⚠"
+                            tool.isRunning -> "◌"
+                            else -> "✓"
+                        }
+                        val detail = if (tool.detail.isBlank()) "" else " · ${tool.detail}"
+                        chip.text = "$icon ${tool.name}$detail"
+                        chip.setTextColor(
+                            context.getColor(if (tool.isError) R.color.error else R.color.text_secondary)
+                        )
+                        chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        chip.maxLines = 2
+                        chip.ellipsize = android.text.TextUtils.TruncateAt.END
+                        chip.setBackgroundResource(R.drawable.bg_tool_chip)
+                        val lp = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                        lp.topMargin = Markdown.dp(context, 6)
+                        chip.layoutParams = lp
+                        toolContainer.addView(chip)
                     }
-                    val detail = if (tool.detail.isBlank()) "" else " · ${tool.detail}"
-                    chip.text = "$icon ${tool.name}$detail"
-                    chip.setTextColor(
-                        context.getColor(if (tool.isError) R.color.error else R.color.text_secondary)
-                    )
-                    chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    chip.maxLines = 2
-                    chip.ellipsize = android.text.TextUtils.TruncateAt.END
-                    chip.setBackgroundResource(R.drawable.bg_tool_chip)
-                    val lp = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
-                    lp.topMargin = Markdown.dp(context, 6)
-                    chip.layoutParams = lp
-                    toolContainer.addView(chip)
                 }
-            }
-
-            // Látható másolás gomb a válasz alatt (a hosszú nyomás is működik).
-            val joined = row.texts.joinToString("\n\n")
-            if (joined.isNotBlank()) {
-                val copy = TextView(context).apply {
-                    text = "⧉ " + context.getString(R.string.copy_message)
-                    setTextColor(context.getColor(R.color.text_muted))
-                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setPadding(
-                        Markdown.dp(context, 6),
-                        Markdown.dp(context, 5),
-                        Markdown.dp(context, 6),
-                        Markdown.dp(context, 5)
-                    )
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener { copyToClipboard(itemView, joined) }
-                }
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-                lp.topMargin = Markdown.dp(context, 4)
-                copy.layoutParams = lp
-                toolContainer.visibility = View.VISIBLE
-                toolContainer.addView(copy)
             }
         }
     }

@@ -16,7 +16,12 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 class SessionsActivity : AppCompatActivity() {
 
@@ -111,7 +116,8 @@ class SessionsActivity : AppCompatActivity() {
             openPairing()
         } else {
             statusText.text = Conn.label(this)
-            loadSessions(true)
+            val hadCache = showCachedList()
+            loadSessions(!hadCache)
         }
         // Az onCreate már betöltött; a közvetlen utána következő onResume
         // ne indítson második, felesleges kérést.
@@ -194,22 +200,49 @@ class SessionsActivity : AppCompatActivity() {
         applyFilter()
     }
 
+    /**
+     * A legutóbb lementett lista azonnali megjelenítése. Igaz, ha volt mit
+     * mutatni, ilyenkor a frissítés csendben, pörgő nélkül fut.
+     */
+    private fun showCachedList(): Boolean {
+        val snapshot = SessionListCache.load(this) ?: return false
+        return runCatching {
+            val sessions = SessionParser.parseSessions(JSONObject(snapshot.sessionsRaw))
+            if (sessions.isEmpty()) return false
+            val roots = SessionParser.parseProjectRoots(snapshot.rootsRaw)
+            if (roots.isNotEmpty()) projectRoots = roots
+            allSessions = sessions
+            applyFilter()
+            true
+        }.getOrDefault(false)
+    }
+
     private fun loadSessions(showSpinner: Boolean) {
         if (!Prefs.isPaired(this)) return
         if (showSpinner && !swipe.isRefreshing) swipe.isRefreshing = true
         lifecycleScope.launch {
             try {
                 val api = Conn.api(this@SessionsActivity)
-                val sessions = api.listSessions()
-                // A gép projektjei szerint csoportosítunk; ha ez nem sikerül,
-                // a mappák alapján rendezünk tovább.
-                runCatching { api.listProjectRoots() }
-                    .onSuccess { if (it.isNotEmpty()) projectRoots = it }
+                // A listát és a projektgyökereket egyszerre kérjük le:
+                // egy kézfogás, feleannyi várakozás.
+                val (sessionsRaw, rootsRaw, sessions, roots) = coroutineScope {
+                    val sessionsJob = async { api.listSessionsRaw() }
+                    val rootsJob = async { runCatching { api.listProjectRootsRaw() }.getOrDefault("") }
+                    val sRaw = sessionsJob.await()
+                    val rRaw = rootsJob.await()
+                    val s = SessionParser.parseSessions(JSONObject(sRaw))
+                    val r = SessionParser.parseProjectRoots(rRaw)
+                    ListResult(sRaw, rRaw, s, r)
+                }
+                if (roots.isNotEmpty()) projectRoots = roots
                 allSessions = sessions
                 loadFailed = false
                 applyFilter()
                 statusDot.setBackgroundResource(R.drawable.dot_online)
                 statusText.text = getString(R.string.connected_to, Conn.label(this@SessionsActivity))
+                withContext(Dispatchers.IO) {
+                    SessionListCache.save(this@SessionsActivity, sessionsRaw, rootsRaw)
+                }
             } catch (e: ApiException) {
                 loadFailed = true
                 applyFilter()
@@ -218,6 +251,7 @@ class SessionsActivity : AppCompatActivity() {
                 if (e.status == 401) {
                     Prefs.clear(this@SessionsActivity)
                     MessageCache.clear(this@SessionsActivity)
+                    SessionListCache.clear(this@SessionsActivity)
                     openPairing()
                 }
             } catch (e: Exception) {
@@ -230,6 +264,13 @@ class SessionsActivity : AppCompatActivity() {
             }
         }
     }
+
+    private data class ListResult(
+        val sessionsRaw: String,
+        val rootsRaw: String,
+        val sessions: List<SessionSummary>,
+        val roots: Map<String, String>
+    )
 
     private fun createSession() {
         if (!Prefs.isPaired(this)) {
