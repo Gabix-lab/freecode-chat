@@ -158,6 +158,33 @@ nyílik a Kapcsolat képernyő. Itt tudod:
 A cím a kapcsolat törlése után is megmarad a mezőben – csak a kódot kell
 újra beírni.
 
+### 3.4. OpenVPN (opcionális, otthoni Wi-Fi-n)
+
+Ha a telefon és a gép ugyanazon a Wi-Fi-n van, a Freecode Chat a VPN-en
+keresztül is eléri a gépet – ilyenkor nem kell ngrok.
+
+A gépen (egyszer, rendszergazdai engedélyt kér):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\openvpn\setup-server.ps1
+powershell -ExecutionPolicy Bypass -File tools\openvpn\make-phone-profile.ps1 -Remote 192.168.0.214
+```
+
+- A második parancsban a `-Remote` a gép LAN-címe (a routerben látszik,
+  például `192.168.0.214`).
+- A kész `C:\ProgramData\FreecodeVpn\phone.ovpn` fájlt vidd át a telefonra
+  (USB-vel vagy fájlmegosztással), majd az **OpenVPN for Android** appban
+  importáld (`+` → Import profile).
+- Indítsd el a gépen az `Inditas.bat`-ot, a telefonon kapcsold be a VPN-t,
+  és a Freecode Chat **Kapcsolat** képernyőjén írd be a címet:
+  **`10.8.0.1:4096`**. A kód mezőt hagyd üresen – a párosítás megmarad.
+- Az app addig éri el így a gépet, amíg a telefon VPN-je be van kapcsolva.
+  Ha kikapcsolod, írd vissza az ngrok-os címet.
+
+Mobilnetről a saját VPN csak akkor működik, ha a routeren UDP 1194-es port
+van nyitva a gépre (ehhez router-admin belépés kell); ilyenkor a telefonos
+profilban a `-Remote` helyére a router nyilvános címe kerül.
+
 ---
 
 ## 4. Mindennapi használat
@@ -244,6 +271,7 @@ menüjében teheted meg.
 | A telefon nem engedi telepíteni az APK-t | Ismeretlen forrás tiltva | Lásd a 3.1. pont Xiaomi bekezdését |
 | Az app „Kapcsolat törlése” után nem lép be | Nincs token | Írd be újra a címet és a friss kódot |
 | Minden lassú / nem jön válasz | A gép elaludt vagy bezártad az ablakot | Ébresszted a gépet, indítsd újra az `Inditas.bat`-ot |
+| A `10.8.0.1:4096` cím nem érhető el | A telefon VPN-je nincs bekapcsolva, vagy nem ugyanazon a Wi-Fi-n van | Kapcsold be az OpenVPN-t, vagy írd vissza az ngrok-os címet |
 
 Ha az ngrok token hibás, ezt írja ki a fekete ablak. Ilyenkor újra be kell
 állítani:

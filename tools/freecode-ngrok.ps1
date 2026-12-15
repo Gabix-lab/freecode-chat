@@ -179,7 +179,7 @@ if (-not (Test-Server -p $Port)) {
     Write-Host "Freecode szerver indítása ($Port)..." -ForegroundColor Cyan
     $env:OPENCODE_SERVER_PASSWORD = Get-Password
     $server = Start-Process -FilePath $exe `
-        -ArgumentList @("serve", "--hostname", "127.0.0.1", "--port", "$Port") `
+        -ArgumentList @("serve", "--hostname", "0.0.0.0", "--port", "$Port") `
         -WorkingDirectory $Directory -WindowStyle Hidden -PassThru
     $server.Id | Out-File -FilePath (Join-Path $stateDir "server.pid") -Encoding ascii -NoNewline
     $ok = $false

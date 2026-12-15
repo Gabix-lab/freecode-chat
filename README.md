@@ -147,6 +147,35 @@ Valódi HTTPS-címet ad (`https://valami.trycloudflare.com`), viszont minden
 indításnál új. Ilyenkor a telefonon elég a **címet** átírni a Kapcsolat
 képernyőn – a kód mezőt hagyd üresen, a párosítás megmarad.
 
+### OpenVPN – saját VPN a géphez (LAN, opcionális)
+
+Ha a telefon ugyanazon a Wi-Fi-n van, mint a gép, nem kell semmilyen alagút:
+a gép saját OpenVPN szervere és a telefon VPN-kliense összeköti őket. A gép
+lesz a `10.8.0.1`, a telefon a `10.8.0.2`.
+
+1. A gépen (egyszer, rendszergazdai jogot kér):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\openvpn\setup-server.ps1
+   ```
+   Ez OpenVPN-t feltételez (`winget install OpenVPNTechnologies.OpenVPN`),
+   legenerálja a tanúsítványokat a `C:\ProgramData\FreecodeVpn` mappába,
+   beállítja a szervert (UDP 1194, `10.8.0.0/24`) és a tűzfalszabályokat.
+2. Telefonos profil készítése:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\openvpn\make-phone-profile.ps1 -Remote 192.168.0.214
+   ```
+   (A `-Remote` a gép LAN-címe legyen; mobilnetről a router nyilvános címe,
+   amihez a routeren UDP 1194-es portnyitás kell.) A `.ovpn` fájlt másold a
+   telefonra, és importáld az **OpenVPN for Android** appban.
+3. Az `Inditas.bat` után a szerver a `0.0.0.0:4096`-on hallgat, így a VPN-ről
+   a `10.8.0.1:4096` címen érhető el. A telefonon a Freecode Chat
+   **Kapcsolat** képernyőjén írd be a címet: `10.8.0.1:4096` (a kód mező
+   maradhat üresen, a párosítás megmarad).
+
+A `10.8.0.1:4096` cím csak akkor működik, ha a telefon VPN-je be van
+kapcsolva. Mobilnetről való VPN-eléréshez a routeren UDP 1194-es portot kell
+nyitni a gépre – ehhez router-admin belépés szükséges.
+
 ## Amit tud
 
 - **Vezetett első beállítás:** három egyszerű lépés, utána kész. Ha a cím a
