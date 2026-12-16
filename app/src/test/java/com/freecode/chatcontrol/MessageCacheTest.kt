@@ -81,4 +81,37 @@ class MessageCacheTest {
         assertNotNull(cached)
         assertEquals("megvan", cached!!.messages.single().optString("text"))
     }
+
+    @Test
+    fun `a hatterben mentett beszelgetes is megmarad a lemezen`() {
+        val id = "ses_cache_test_5"
+        MessageCache.clear(context)
+
+        MessageCache.save(context, id, listOf(message("b", "hatterszal")), null, background = true)
+        // A memóriában azonnal elérhető.
+        assertEquals("hatterszal", MessageCache.loadMemory(id)!!.messages.single().optString("text"))
+
+        // A lemezre írás kicsit később fejeződik be.
+        MessageCache.clearMemory()
+        var cached: CachedChat? = null
+        for (i in 0 until 50) {
+            cached = MessageCache.load(context, id)
+            if (cached != null) break
+            Thread.sleep(20)
+        }
+        assertNotNull("A háttérben mentett fájl nem jelent meg", cached)
+        assertEquals("hatterszal", cached!!.messages.single().optString("text"))
+    }
+
+    @Test
+    fun `a torles a hatterben futo mentest is felulirja`() {
+        val id = "ses_cache_test_6"
+        MessageCache.clear(context)
+
+        MessageCache.save(context, id, listOf(message("c", "torlendo")), null, background = true)
+        MessageCache.remove(context, id)
+        Thread.sleep(150)
+
+        assertNull(MessageCache.load(context, id))
+    }
 }

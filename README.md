@@ -1,10 +1,11 @@
 # Freecode Chat – telefonos kliens a saját Freecode-odhoz
 
 Ez az Android-alkalmazás a **számítógépeden futó** Freecode (OpenCode)
-szolgáltatáshoz kapcsolódik a helyi hálózaton (Wi-Fi). A telefonon ugyanazokat a
-beszélgetéseket látod, mint a gépen, és ugyanabba a chatbe tudsz írni – a válasz
-élőben jelenik meg, az eszközhívásokkal együtt. A beszélgetéseket a
-telefonról is átnevezheted, és az új chat munkamappáját kézzel is megadhatod.
+szolgáltatáshoz kapcsolódik **Tailscale**-en keresztül: otthoni Wi-Fi-n és
+mobilnetről is működik. A telefonon ugyanazokat a beszélgetéseket látod, mint a
+gépen, és ugyanabba a chatbe tudsz írni – a válasz élőben jelenik meg, az
+eszközhívásokkal együtt. A beszélgetéseket a telefonról is átnevezheted, és az
+új chat munkamappáját kézzel is megadhatod.
 
 > **Első alkalommal ezt olvasd el:** [Használati útmutató](HASZNALAT.md) –
 > végigvezet a gépen és a telefonon is, lépésről lépésre.
@@ -46,12 +47,15 @@ mezőben, csak a kódot kell újra beírni.
 ## 0. Indítás egy kattintással
 
 A mappában lévő **`Inditas.bat`** fájlra duplán kattintva minden elindul: a
-szerver és az ngrok alagút is. Kiírja a címet és egy párosító kódot.
+szerver a gépen (a Tailscale-en és a helyi hálózaton is elérhetően). Kiírja a
+címet és egy párosító kódot.
 
-- **`Leallitas.bat`** – leállítja az alagutat és a szervert.
+- **`Leallitas.bat`** – leállítja a szervert. A Tailscale bekapcsolva maradhat.
 
-Ha az alagút már fut, az `Inditas.bat` nem indítja újra, csak kiír egy friss
-kódot – így a telefon kapcsolata nem szakad meg.
+A gépen a **Tailscale** szolgáltatás automatikusan indul, és a telefonnal
+ugyanabba a fiókba van bejelentkezve. Ha a szerver már fut, az `Inditas.bat`
+nem indítja újra, csak kiír egy friss kódot – így a telefon kapcsolata nem
+szakad meg.
 
 ## 1. Szerver indítása a számítógépen
 
@@ -61,10 +65,10 @@ PowerShellben, ebben a mappában:
 powershell -ExecutionPolicy Bypass -File tools\freecode-lan.ps1
 ```
 
-A szkript elindítja a szervert a helyi hálózaton, és kiírja:
+A szkript elindítja a szervert, és kiírja:
 
 ```
-  Szerver címe:  192.168.0.214:4096
+  Szerver címe:  100.65.212.101:4096
   Párosító kód:  mG3wX2KucgvqdWArLXE-Ig
 ```
 
@@ -98,83 +102,30 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 Vagy másold át a telefonra, és nyisd meg. Utána az app magától végigvezet az
 első használaton (lásd feljebb).
 
-A telefon és a gép ugyanazon a Wi-Fi-hálózaton legyen – vagy használd az
-ngrok-os állandó címet, ami mobilnetről is működik.
+A telefonon a **Tailscale** legyen bekapcsolva (a VPN ikon látszik az
+állapotsorban), és ugyanabba a fiókba legyen bejelentkezve, mint a gép. A cím
+`100.65.212.101:4096` – a telefon a saját Tailscale-hálózatán keresztül
+otthoni Wi-Fi-n és mobilnetről is eléri a gépet.
 
+## 3. Távoli elérés mobilnetről (Tailscale)
 
-## 3. Távoli elérés mobilnetről
+Nem kell router-portot nyitni és nem kell egyéb alagút: a gép és a telefon
+a Tailscale saját, titkosított hálózatán keresztül beszél. A gépnek persze
+bekapcsolva kell lennie.
 
-Nem kell router-portot nyitni: a gép kifelé kapcsolódik egy alagúthoz, és a
-telefon a kapott címen éri el. A gépnek persze be kell lennie kapcsolva.
+1. A gépen a Tailscale telepítve van és fut (`Tailscale` szolgáltatás,
+   automatikusan indul). A gép címe a Tailscale-hálózaton:
+   `100.65.212.101` (`freecode-pc`).
+2. A telefonon a Tailscale app be van jelentkezve ugyanabba a fiókba
+   (`czinkoczkimarcian1@gmail.com`), a hálózat neve `redmi-9c`
+   (`100.95.193.105`). Indítás után a **Connect** gombra koppintva kapcsolódik.
+3. Az `Inditas.bat` után a szerver a `0.0.0.0:4096`-on hallgat, így a
+   Tailscale-ről a `100.65.212.101:4096` címen érhető el. A telefonon a
+   Freecode Chat **Kapcsolat** képernyőjén ez a cím van beállítva.
 
-### ngrok – állandó cím (ingyenes)
-
-Fix, saját HTTPS-címet ad. Egyszeri beállítás:
-
-1. Regisztrálj: <https://dashboard.ngrok.com/signup> (ingyenes, nem kell
-   bankkártya).
-2. Futtasd: `powershell -ExecutionPolicy Bypass -File tools\freecode-ngrok.ps1`
-   – a token beállítása után kiírja a címet.
-3. Az authtoken itt van: <https://dashboard.ngrok.com/get-started/your-authtoken>
-
-Ha a dashboardon van saját állandó címed (`valami.ngrok-free.app`), add meg
-egyszer, hogy az legyen használva – így a cím nem változik:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\freecode-ngrok.ps1 -Domain valami.ngrok-free.app
-```
-
-A cím a `%LOCALAPPDATA%\FreecodeLan\ngrok-domain.txt` fájlba kerül, onnantól
-minden indításnál azt használja. A címed itt találod:
-<https://dashboard.ngrok.com/domains>
-
-Jelenlegi beállítás: `submarine-viscosity-chirping.ngrok-free.dev` – ez már el
-van mentve, elég simán indítani a szkriptet.
-
-Ha nincs saját cím megadva, az ngrok IP-alapú címet ad, ami a nyilvános IP
-változásakor megváltozhat.
-
-> Az ingyenes csomag havi 1 GB forgalmat és 20 ezer kérést enged – ez erre
-> bőven elég. Leállítás: `.\tools\freecode-ngrok.ps1 -Stop`
-
-### Cloudflare – titkosított, de változó cím
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\freecode-remote.ps1
-```
-
-Valódi HTTPS-címet ad (`https://valami.trycloudflare.com`), viszont minden
-indításnál új. Ilyenkor a telefonon elég a **címet** átírni a Kapcsolat
-képernyőn – a kód mezőt hagyd üresen, a párosítás megmarad.
-
-### OpenVPN – saját VPN a géphez (LAN, opcionális)
-
-Ha a telefon ugyanazon a Wi-Fi-n van, mint a gép, nem kell semmilyen alagút:
-a gép saját OpenVPN szervere és a telefon VPN-kliense összeköti őket. A gép
-lesz a `10.8.0.1`, a telefon a `10.8.0.2`.
-
-1. A gépen (egyszer, rendszergazdai jogot kér):
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File tools\openvpn\setup-server.ps1
-   ```
-   Ez OpenVPN-t feltételez (`winget install OpenVPNTechnologies.OpenVPN`),
-   legenerálja a tanúsítványokat a `C:\ProgramData\FreecodeVpn` mappába,
-   beállítja a szervert (UDP 1194, `10.8.0.0/24`) és a tűzfalszabályokat.
-2. Telefonos profil készítése:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File tools\openvpn\make-phone-profile.ps1 -Remote 192.168.0.214
-   ```
-   (A `-Remote` a gép LAN-címe legyen; mobilnetről a router nyilvános címe,
-   amihez a routeren UDP 1194-es portnyitás kell.) A `.ovpn` fájlt másold a
-   telefonra, és importáld az **OpenVPN for Android** appban.
-3. Az `Inditas.bat` után a szerver a `0.0.0.0:4096`-on hallgat, így a VPN-ről
-   a `10.8.0.1:4096` címen érhető el. A telefonon a Freecode Chat
-   **Kapcsolat** képernyőjén írd be a címet: `10.8.0.1:4096` (a kód mező
-   maradhat üresen, a párosítás megmarad).
-
-A `10.8.0.1:4096` cím csak akkor működik, ha a telefon VPN-je be van
-kapcsolva. Mobilnetről való VPN-eléréshez a routeren UDP 1194-es portot kell
-nyitni a gépre – ehhez router-admin belépés szükséges.
+A cím mindig ugyanaz, akkor is, ha a gép nyilvános IP-je vagy a Wi-Fi
+változik. Ha a telefonon a Tailscale „Not connected”, nyisd meg az appot és
+koppints a **Connect** gombra – utána a Freecode Chat újra eléri a gépet.
 
 ## Amit tud
 
@@ -242,7 +193,7 @@ nyitni a gépre – ehhez router-admin belépés szükséges.
 ## Hogyan működik
 
 ```
-Telefon (Android)  ⇄  Wi-Fi  ⇄  opencode serve (0.0.0.0:4096)  ⇄  a géped adatai
+Telefon (Android)  ⇄  Tailscale  ⇄  opencode serve (0.0.0.0:4096)  ⇄  a géped adatai
 ```
 
 - A szerver `opencode serve --hostname 0.0.0.0 --port 4096`, jelszóval védve
@@ -254,7 +205,8 @@ Telefon (Android)  ⇄  Wi-Fi  ⇄  opencode serve (0.0.0.0:4096)  ⇄  a géped
   szükséges típusokat kéri (`?types=…`), a szöveg- és gondolatfolyamok nélkül.
 - Adatkímélés: a chat csak a legutóbbi 16 üzenetet tölti le, frissítéskor
   pedig 2-t; a lista 25 beszélgetést kér. A `Conn` egyetlen API-példányt
-  használ, így a HTTPS-kapcsolat újra felhasználható.
+  használ, így a HTTP-kapcsolat újra felhasználható, a megszakított kérések
+  pedig azonnal leállnak.
 
 ## Fejlesztés
 

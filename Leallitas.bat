@@ -8,12 +8,10 @@ echo   Freecode Chat  ·  leállítás
 echo   --------------------------
 echo.
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "tools\freecode-ngrok.ps1" -Stop
-
-echo.
 powershell -NoProfile -ExecutionPolicy Bypass -File "tools\freecode-lan.ps1" -Stop
 
 echo.
-echo   Az alagút és a szerver leállt. A telefonnak most nincs kapcsolata.
+echo   A szerver leállt. A telefonnak most nincs kapcsolata.
+echo   A Tailscale nyugodtan bekapcsolva maradhat.
 echo.
 pause

@@ -270,10 +270,18 @@ class PairingActivity : AppCompatActivity() {
         return clip.getItemAt(0).coerceToText(this)?.toString().orEmpty().trim()
     }
 
-    /** A szövegben lévő webcím, vagy egy magában álló gépnév. */
+    /** A szövegben lévő webcím, IP-cím, vagy egy magában álló gépnév. */
     private fun extractHost(text: String): String {
         Regex("""https?://[^\s"'<>]+""").find(text)?.let { match ->
             return match.value.trimEnd('/', '.', ',', ')', ']')
+        }
+        // Tailscale/IP-s cím: 100.65.212.101:4096 vagy ugyanez port nélkül.
+        Regex("""(?<!\d)(\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?!\d)""").find(text)?.let { match ->
+            return match.value
+        }
+        // „Szerver címe: valami:4096” alakú sor a gépről kimásolt szövegben.
+        Regex("""(?i)c[ií]me?\s*[:=]\s*([\w.-]+(?::\d{1,5})?)""").find(text)?.let { match ->
+            return match.groupValues[1]
         }
         val single = text.trim()
         if (!single.contains(' ') && Regex("""^[\w.-]+(:\d{1,5})?$""").matches(single)) {

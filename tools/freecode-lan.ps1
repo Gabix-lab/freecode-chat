@@ -50,9 +50,11 @@ function Get-LanAddress {
             $_.InterfaceAlias -notlike "*Loopback*"
         } |
         Sort-Object -Property @{ Expression = {
-            if ($_.InterfaceAlias -like "*Wi-Fi*" -or $_.InterfaceAlias -like "*Wireless*") { 0 }
-            elseif ($_.InterfaceAlias -like "*Ethernet*") { 1 }
-            else { 2 }
+            # A Tailscale cím (100.64.0.0/10) az első: mobilnetről is ez érhető el.
+            if ($_.InterfaceAlias -like "*Tailscale*" -or $_.IPAddress -match "^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.") { 0 }
+            elseif ($_.InterfaceAlias -like "*Wi-Fi*" -or $_.InterfaceAlias -like "*Wireless*") { 1 }
+            elseif ($_.InterfaceAlias -like "*Ethernet*") { 2 }
+            else { 3 }
         } }
     if ($candidates) { return ($candidates | Select-Object -First 1).IPAddress }
     return "127.0.0.1"
@@ -192,7 +194,7 @@ Write-Host "  Párosító kód:  " -NoNewline -ForegroundColor Gray
 Write-Host "$($pair.code)" -ForegroundColor Green
 Write-Host ""
 Write-Host "  A kód $minutes percig érvényes, és csak egyszer használható." -ForegroundColor DarkGray
-Write-Host "  Telefon és gép: ugyanaz a Wi-Fi. Ha nem megy, engedélyezd a(z) $Port portot" -ForegroundColor DarkGray
-Write-Host "  a Windows tűzfalon (privát hálózat)." -ForegroundColor DarkGray
+Write-Host "  A telefonon a Tailscale legyen bekapcsolva (ugyanaz a fiók)." -ForegroundColor DarkGray
+Write-Host "  Ha nem megy, engedélyezd a(z) $Port portot a Windows tűzfalon." -ForegroundColor DarkGray
 Write-Host "  Leállítás:  .\tools\freecode-lan.ps1 -Stop" -ForegroundColor DarkGray
 Write-Host ""

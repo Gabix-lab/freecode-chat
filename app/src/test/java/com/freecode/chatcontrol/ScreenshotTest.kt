@@ -38,7 +38,7 @@ class ScreenshotTest {
         save(activity, "onboarding-2")
 
         activity.findViewById<TextInputEditText>(R.id.hostInput)
-            .setText("https://sajat-nev.ngrok-free.dev")
+            .setText("100.65.212.101:4096")
         activity.findViewById<TextInputEditText>(R.id.codeInput)
             .setText("mG3wX2KucgvqdWArLXE-Ig")
         save(activity, "onboarding-3")

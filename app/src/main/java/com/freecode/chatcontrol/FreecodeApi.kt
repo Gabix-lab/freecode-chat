@@ -5,13 +5,20 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 class ApiException(val status: Int, message: String) : IOException(message)
 
@@ -93,16 +100,21 @@ class FreecodeApi(host: String, private val token: String) {
         MessagesPage(items, if (hasOlder) older.orEmpty().ifBlank { null } else null)
     }
 
-    suspend fun createSession(title: String, directory: String = ""): SessionSummary = withIo {
+    suspend fun createSession(
+        title: String,
+        directory: String = "",
+        template: SessionSummary? = null
+    ): SessionSummary = withIo {
         val payload = JSONObject().put("title", title)
         if (directory.isNotBlank()) {
             payload.put("location", JSONObject().put("directory", directory))
         }
         // A gépen létrehozott beszélgetésekhez hasonlóan legyen ügynök és modell,
-        // különben a gép nem tudja ugyanúgy folytatni. A legutóbbi beszélgetésből
-        // vesszük át, mert azon a gépen már be van állítva.
+        // különben a gép nem tudja ugyanúgy folytatni. Ha a hívó már ismeri a
+        // legutóbbi beszélgetést, átveszi tőle (nincs felesleges kérés); ha nem,
+        // lekérjük, mert azon a gépen már be van állítva.
         runCatching {
-            val latest = SessionParser
+            val latest = template ?: SessionParser
                 .parseSessions(get("/api/session?limit=1&order=desc&archived=false&parentID=null"))
                 .firstOrNull()
             if (latest != null) {
@@ -229,7 +241,6 @@ class FreecodeApi(host: String, private val token: String) {
             .url("$baseUrl/api/event$query")
             .header("Authorization", authHeader)
             .header("Accept", "text/event-stream")
-            .header(NGROK_HEADER, "1")
             .build()
         val call = streamClient.newCall(request)
         val thread = Thread({
@@ -281,72 +292,93 @@ class FreecodeApi(host: String, private val token: String) {
         }
     }
 
-    private suspend fun <T> withIo(block: () -> T): T =
-        kotlinx.coroutines.withContext(Dispatchers.IO) { block() }
+    /**
+     * Hálózati és JSON-feldolgozó munka háttérszálon. A kérések megszakíthatók:
+     * ha a hívó képernyő elhagyása miatt a coroutine megszakad, a HTTP-hívás is
+     * azonnal leáll, nem fogy tovább a mobiladat.
+     */
+    private suspend fun <T> withIo(block: suspend () -> T): T =
+        withContext(Dispatchers.IO) { block() }
 
-    private fun get(path: String): JSONObject {
+    private suspend fun get(path: String): JSONObject {
         val raw = getRaw(path)
         return if (raw.isBlank()) JSONObject() else JSONObject(raw)
     }
 
-    private fun getRaw(path: String): String {
+    private suspend fun getRaw(path: String): String {
         val request = Request.Builder()
             .url(baseUrl + path)
             .header("Authorization", authHeader)
             .header("Accept", "application/json")
-            .header(NGROK_HEADER, "1")
             .get()
             .build()
         return executeRaw(request)
     }
 
-    private fun post(path: String, payload: JSONObject): JSONObject {
+    private suspend fun post(path: String, payload: JSONObject): JSONObject {
         val request = Request.Builder()
             .url(baseUrl + path)
             .header("Authorization", authHeader)
             .header("Accept", "application/json")
-            .header(NGROK_HEADER, "1")
             .post(payload.toString().toRequestBody(jsonType))
             .build()
         return execute(request)
     }
 
-    private fun patch(path: String, payload: JSONObject): JSONObject {
+    private suspend fun patch(path: String, payload: JSONObject): JSONObject {
         val request = Request.Builder()
             .url(baseUrl + path)
             .header("Authorization", authHeader)
             .header("Accept", "application/json")
-            .header(NGROK_HEADER, "1")
             .patch(payload.toString().toRequestBody(jsonType))
             .build()
         return execute(request)
     }
 
-    private fun delete(path: String): JSONObject {
+    private suspend fun delete(path: String): JSONObject {
         val request = Request.Builder()
             .url(baseUrl + path)
             .header("Authorization", authHeader)
             .header("Accept", "application/json")
-            .header(NGROK_HEADER, "1")
             .delete()
             .build()
         return execute(request)
     }
 
-    private fun execute(request: Request): JSONObject {
+    private suspend fun execute(request: Request): JSONObject {
         val raw = executeRaw(request)
         return if (raw.isBlank()) JSONObject() else JSONObject(raw)
     }
 
-    private fun executeRaw(request: Request): String {
-        client.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw ApiException(response.code, errorMessage(response.code, raw))
+    private suspend fun executeRaw(request: Request): String =
+        suspendCancellableCoroutine { cont ->
+            val call = client.newCall(request)
+            cont.invokeOnCancellation {
+                runCatching { call.cancel() }
             }
-            return raw
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!cont.isCancelled) cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        response.use { r ->
+                            val raw = r.body?.string().orEmpty()
+                            if (!r.isSuccessful) {
+                                cont.resumeWithException(
+                                    ApiException(r.code, errorMessage(r.code, raw))
+                                )
+                            } else {
+                                cont.resume(raw)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        if (!cont.isCancelled) cont.resumeWithException(e)
+                    }
+                }
+            })
         }
-    }
 
     private fun errorMessage(code: Int, raw: String): String {
         val detail = runCatching {
@@ -364,13 +396,10 @@ class FreecodeApi(host: String, private val token: String) {
     }
 
     companion object {
-        /** ngrok ingyenes csomagja enélkül figyelmeztető oldalt tolna be. */
-        private const val NGROK_HEADER = "ngrok-skip-browser-warning"
-
         /**
          * A megadott címből kiinduló lehetséges bázis-URL-ek, a legvalószínűbbel
-         * kezdve. Alagutaknál (Cloudflare) https kell, a playit TCP-alagútnál
-         * viszont sima http – ezért mindkettőt kipróbáljuk.
+         * kezdve. IP-s vagy saját portos címnél (pl. Tailscale) sima http,
+         * egyébként https az első – mindkettőt kipróbáljuk.
          */
         fun candidateBases(host: String): List<String> {
             val raw = host.trim()
@@ -386,7 +415,7 @@ class FreecodeApi(host: String, private val token: String) {
             }
             val bare = raw.trimEnd('/')
             val looksLikeIp = Regex("^\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?$").matches(bare)
-            // A playit TCP-alagút sima http-n és nem 443-as porton szól.
+            // A saját portos cím (pl. 100.x.y.z:4096) sima http-n szól.
             val port = Regex(":(\\d+)$").find(bare)?.groupValues?.get(1)?.toIntOrNull()
             val preferHttp = looksLikeIp || (port != null && port != 443)
             return if (preferHttp) {
@@ -433,7 +462,6 @@ class FreecodeApi(host: String, private val token: String) {
                 val request = Request.Builder()
                     .url("$base/auth/connect/${enc(code.trim())}")
                     .header("Accept", "application/json")
-                    .header(NGROK_HEADER, "1")
                     .get()
                     .build()
                 try {

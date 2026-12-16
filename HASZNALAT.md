@@ -15,11 +15,11 @@ elég két kattintás.
 | --- | --- |
 | Windows-os számítógép | Ezen fut a Freecode, itt vannak a fájljaid |
 | Androidos telefon (8.0 vagy újabb) | Ezen lesz az app |
-| Internet a gépen | Az ngrok alagút ezen keresztül éri el a gépet |
+| Tailscale a gépen és a telefonon | Ezen keresztül éri el a telefon a gépet, mobilnetről is |
 | Freecode telepítve a gépre | Ez az a program, amivel a telefon beszélget |
 
-A telefon és a gép **nem kell, hogy ugyanazon a Wi-Fi-n legyen** – az
-alagút miatt mobilnetről is működik.
+A telefon és a gép **nem kell, hogy ugyanazon a Wi-Fi-n legyen** – a
+Tailscale miatt mobilnetről is működik.
 
 ---
 
@@ -57,30 +57,23 @@ git clone https://github.com/Gabix-lab/freecode-chat.git C:\FreecodeChat
 
 Kattints duplán az **`Inditas.bat`** fájlra. Megnyílik egy fekete ablak.
 
-Első alkalommal ez történik:
+Ez történik:
 
-1. **ngrok letöltése** – egyszeri, kb. 33 MB. Kicsit várni kell.
-2. **ngrok fiók** – ha még nincs, az ablak elkéri az ingyenes
-   **authtoken**-t. Ezt egyszer kell megadni:
-   - Regisztráció (ingyenes, nem kell bankkártya):
-     <https://dashboard.ngrok.com/signup>
-   - Token másolása:
-     <https://dashboard.ngrok.com/get-started/your-authtoken>
-   - Illeszd be az ablakba (jobb klikk a fekete ablakban = beillesztés).
-     Gépelés közben nem látszik semmi – ez normális.
-3. **Szerver indítása** – elindul a Freecode és az alagút.
+1. **Szerver indítása** – elindul a Freecode a gépen, és a Tailscale-en
+   (valamint a helyi hálózaton) elérhetően figyel.
+2. **Cím és kód** – az ablak kiírja a szerver címét és egy párosító kódot.
 
 A végén valami ilyesmit ír:
 
 ```
-  Freecode Chat  ·  ngrok (állandó cím)
+  Freecode Chat  ·  párosítás a telefonnal
   -----------------------------------------
 
-  Szerver címe:  submarine-viscosity-chirping.ngrok-free.dev
+  Szerver címe:  100.65.212.101:4096
   Párosító kód:  mG3wX2KucgvqdWArLXE-Ig
 
-  Ez a cím állandó, mobilnetről is elérhető, HTTPS-en.
-  A kód 5 percig érvényes.
+  A kód 5 percig érvényes, és csak egyszer használható.
+  A telefonon a Tailscale legyen bekapcsolva (ugyanaz a fiók).
 ```
 
 Ez a két adat kell a telefonhoz. **A kód 5 percig él**, a cím viszont
@@ -90,20 +83,19 @@ marad, csak új kódot ad.
 > Az ablakot **ne zárd be**, amíg használni akarod a telefont. Ha bezárod,
 > megszakad a kapcsolat.
 
-### 2.4. Állandó cím beállítása (egyszer, ajánlott)
+### 2.4. Tailscale beállítása (egyszer)
 
-Ha az ngrok fiókodnak van saját címe, egyszer megadhatod, hogy az legyen
-használva – így a cím soha nem változik:
+A gép és a telefon a Tailscale saját hálózatán keresztül éri el egymást:
 
-1. A címed itt találod: <https://dashboard.ngrok.com/domains>
-2. PowerShellben, a mappában:
+1. Telepítsd a gépre a Tailscale-t: <https://tailscale.com/download/windows>
+2. Jelentkezz be ugyanabba a fiókba a gépen és a telefonon
+   (a telefonon a Play Store-ból telepíthető a **Tailscale** app).
+3. A gépen a Tailscale szolgáltatás automatikusan indul, a címe ezen a
+   hálózaton `100.65.212.101` (`freecode-pc`), a telefoné `100.95.193.105`
+   (`redmi-9c`).
 
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\freecode-ngrok.ps1 -Domain sajat-nev.ngrok-free.app
-```
-
-A cím elmentődik, onnantól mindig ezt használja. Ezt a lépést csak egyszer
-kell megtenni.
+A Tailscale ingyenes csomagja személyes használatra bőven elég, és nem kell
+hozzá router-beállítás.
 
 ---
 
@@ -135,8 +127,8 @@ Az app magától végigvezet három lépésen:
 1. **Első lépések** – elmondja, mit kell a gépen megtenni. Nyomd meg a
    **Tovább** gombot.
 2. **Cím és kód** – ide kerül a fekete ablakban látott két adat.
-   - **A gép címe**: pl. `submarine-viscosity-chirping.ngrok-free.dev`
-     (a `https://` nem kell, az app magától hozzáteszi)
+   - **A gép címe**: `100.65.212.101:4096` (a `http://` nem kell, az app
+     magától hozzáteszi)
    - **Párosító kód**: a hosszú betű-szám sor
    - Ha a gépen kimásoltad az egészet, elég a **Beillesztés a vágólapról**
      gomb – kiemeli belőle a címet és a kódot is.
@@ -158,32 +150,17 @@ nyílik a Kapcsolat képernyő. Itt tudod:
 A cím a kapcsolat törlése után is megmarad a mezőben – csak a kódot kell
 újra beírni.
 
-### 3.4. OpenVPN (opcionális, otthoni Wi-Fi-n)
+### 3.4. Tailscale a telefonon
 
-Ha a telefon és a gép ugyanazon a Wi-Fi-n van, a Freecode Chat a VPN-en
-keresztül is eléri a gépet – ilyenkor nem kell ngrok.
+A telefonon a **Tailscale** app legyen bejelentkezve ugyanabba a fiókba,
+mint a gép, és a VPN legyen bekapcsolva (az állapotsorban látszik a kulcs
+ikon). Ha az app „Not connected” állapotban van, nyisd meg, és koppints a
+**Connect** gombra.
 
-A gépen (egyszer, rendszergazdai engedélyt kér):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\openvpn\setup-server.ps1
-powershell -ExecutionPolicy Bypass -File tools\openvpn\make-phone-profile.ps1 -Remote 192.168.0.214
-```
-
-- A második parancsban a `-Remote` a gép LAN-címe (a routerben látszik,
-  például `192.168.0.214`).
-- A kész `C:\ProgramData\FreecodeVpn\phone.ovpn` fájlt vidd át a telefonra
-  (USB-vel vagy fájlmegosztással), majd az **OpenVPN for Android** appban
-  importáld (`+` → Import profile).
-- Indítsd el a gépen az `Inditas.bat`-ot, a telefonon kapcsold be a VPN-t,
-  és a Freecode Chat **Kapcsolat** képernyőjén írd be a címet:
-  **`10.8.0.1:4096`**. A kód mezőt hagyd üresen – a párosítás megmarad.
-- Az app addig éri el így a gépet, amíg a telefon VPN-je be van kapcsolva.
-  Ha kikapcsolod, írd vissza az ngrok-os címet.
-
-Mobilnetről a saját VPN csak akkor működik, ha a routeren UDP 1194-es port
-van nyitva a gépre (ehhez router-admin belépés kell); ilyenkor a telefonos
-profilban a `-Remote` helyére a router nyilvános címe kerül.
+Ezután a Freecode Chat (a `100.65.212.101:4096` címmel) otthoni Wi-Fi-n és
+mobilnetről is eléri a gépet. Ha a Tailscale ki van kapcsolva, a gép nem
+érhető el – a `Kapcsolat` képernyőn ilyenkor a cím nem változik, csak be kell
+kapcsolni a Tailscale-t.
 
 ---
 
@@ -263,22 +240,14 @@ menüjében teheted meg.
 
 | Amit lát | Mit jelent | Mit tegyél |
 | --- | --- | --- |
-| „Nem érhető el a gép ezen a címen” | A fekete ablak nincs nyitva, vagy lejárt az alagút | Indítsd újra az `Inditas.bat`-ot a gépen |
+| „Nem érhető el a gép ezen a címen” | A fekete ablak nincs nyitva, vagy a telefonon nincs bekapcsolva a Tailscale | Indítsd újra az `Inditas.bat`-ot, és kapcsold be a Tailscale-t a telefonon |
 | „Érvénytelen vagy lejárt kód” | Az 5 perc letelt | Indítsd újra az `Inditas.bat`-ot, és írd be az új kódot |
 | „Az 'opencode' parancs nem található” (a fekete ablakban) | A gépen nincs Freecode telepítve | Telepítsd a Freecode-ot, vagy futtasd ott, ahol elérhető |
-| A lista üres, és azt írja: „Nem érhető el a gép” | Nincs kapcsolat | Ellenőrizd a fekete ablakot és a címet a Kapcsolat képernyőn |
-| Az ngrok azt írja, hogy a cím foglalt / nem használható | A megadott cím nem ehhez a fiókhoz tartozik | Hagyd üresen a `-Domain`-t, az ngrok ad helyette címet |
+| A lista üres, és azt írja: „Nem érhető el a gép” | Nincs kapcsolat | Ellenőrizd a fekete ablakot, a Tailscale-t és a címet a Kapcsolat képernyőn |
+| A Tailscale „Not connected” | A telefon VPN-je kikapcsolt | Nyisd meg a Tailscale appot, és koppints a **Connect** gombra |
 | A telefon nem engedi telepíteni az APK-t | Ismeretlen forrás tiltva | Lásd a 3.1. pont Xiaomi bekezdését |
 | Az app „Kapcsolat törlése” után nem lép be | Nincs token | Írd be újra a címet és a friss kódot |
 | Minden lassú / nem jön válasz | A gép elaludt vagy bezártad az ablakot | Ébresszted a gépet, indítsd újra az `Inditas.bat`-ot |
-| A `10.8.0.1:4096` cím nem érhető el | A telefon VPN-je nincs bekapcsolva, vagy nem ugyanazon a Wi-Fi-n van | Kapcsold be az OpenVPN-t, vagy írd vissza az ngrok-os címet |
-
-Ha az ngrok token hibás, ezt írja ki a fekete ablak. Ilyenkor újra be kell
-állítani:
-
-```powershell
-& "$env:LOCALAPPDATA\FreecodeLan\bin\ngrok.exe" config add-authtoken ÚJ_TOKEN
-```
 
 ---
 
@@ -294,18 +263,16 @@ Ha az ngrok token hibás, ezt írja ki a fekete ablak. Ilyenkor újra be kell
   semmit el.
 - **A jelszó és a token nem kerül a telefonra.** A telefon egy külön tokent
   kap, amit bármikor vissza lehet vonni a kapcsolat törlésével.
-- **Az ingyenes ngrok** havi 1 GB forgalmat és 20 ezer kérést enged. Ez a
-  használat mellett bőven elég – a fenti adatkímélés miatt egy nap többnyire
-  pár száz KB.
+- **A forgalom kicsi:** a fenti adatkímélés miatt egy nap többnyire pár száz
+  KB – mobilnetről is bőven elég. A Tailscale saját hálózata ezt titkosítva
+  továbbítja.
 
 ### Fájlok, amiket ne törölj
 
 | Hely | Mi van benne |
 | --- | --- |
 | `%LOCALAPPDATA%\FreecodeLan\password.txt` | A szerver jelszava. Ha törlöd, a telefon újra párosítani kell. |
-| `%LOCALAPPDATA%\FreecodeLan\ngrok-domain.txt` | Az állandó cím. |
 | `%LOCALAPPDATA%\FreecodeLan\release-keystore-info.txt` | Az APK aláírókulcsának jelszava. Csak akkor kell, ha új verziót készítesz. |
-| `%LOCALAPPDATA%\ngrok\ngrok.yml` | Az ngrok token. |
 
 Ezek a fájlok a gépen maradnak, nem kerülnek fel a netre.
 

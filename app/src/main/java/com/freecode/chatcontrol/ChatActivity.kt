@@ -10,10 +10,15 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 class ChatActivity : AppCompatActivity() {
@@ -34,6 +39,15 @@ class ChatActivity : AppCompatActivity() {
     private var directory: String = ""
 
     private var rows: List<ChatRow> = emptyList()
+
+    /**
+     * A letöltött üzenetekből épített sorok. Csak akkor épül újra, amikor a
+     * szerverről új üzenet érkezik; a tokenenkénti élő szöveg csak az érintett
+     * buborékot frissíti, nem értelmezi újra az egész beszélgetést.
+     */
+    private val rowBuilder = ChatRowBuilder()
+    private var rowsDirty = true
+
     private var running = false
     private var refreshJob: Job? = null
     private var eventsJob: Job? = null
@@ -62,6 +76,13 @@ class ChatActivity : AppCompatActivity() {
     private lateinit var olderButton: TextView
     private var loadingOlder = false
     private var loadingMessages = false
+
+    /** A lemezes gyorsítótár betöltése folyamatban van (háttérszálon). */
+    private var loadingCache = false
+
+    /** Az első onResume még nem kérheti újra a frissen megnyitott chatet. */
+    private var firstResume = true
+
     private var eventsAlive = false
     private var lastRefreshAt = 0L
     private var refreshAgain = false
@@ -150,7 +171,6 @@ class ChatActivity : AppCompatActivity() {
         olderButton.setOnClickListener { loadOlder() }
 
         openChat()
-        refreshPending()
     }
 
     override fun onStart() {
@@ -174,8 +194,13 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (sessionId.isNotBlank()) {
-            refreshPending()
+        if (sessionId.isBlank()) return
+        refreshPending()
+        if (firstResume) {
+            // Az onCreate/openChat már elindította a betöltést; itt nem
+            // kérünk rá még egy kört ugyanazokra az adatokra.
+            firstResume = false
+        } else {
             scheduleRefresh(0)
         }
     }
@@ -338,6 +363,8 @@ class ChatActivity : AppCompatActivity() {
                             }
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     // a kapcsolat megszakadt; lentebb újrapróbáljuk
                     android.util.Log.d("FreecodeChat", "SSE vege: ${e.javaClass.simpleName}: ${e.message}")
@@ -506,18 +533,50 @@ class ChatActivity : AppCompatActivity() {
      * és nem töltődik le újra az egész beszélgetés.
      */
     private fun openChat() {
-        val cached = runCatching { MessageCache.load(this, sessionId) }.getOrNull()
-        if (cached != null && cached.messages.isNotEmpty()) {
-            rawMessages.addAll(cached.messages)
-            olderCursor = cached.olderCursor
-            render()
-            scrollToBottom()
-            // Ha régen jártunk itt, több üzenetet kérünk le, hogy ne maradjon
-            // ki a közben érkezett beszélgetés; friss gyorsítótárnál elég a pár.
-            val stale = System.currentTimeMillis() - cached.savedAt > CACHE_FRESH_MS
+        // A memóriabeli gyorsítótár azonnal elérhető (főszálon, fájl nélkül).
+        val inMemory = MessageCache.loadMemory(sessionId)
+        if (inMemory != null && inMemory.messages.isNotEmpty()) {
+            applyCachedChat(inMemory)
+            return
+        }
+        // Lemezről háttérszálon olvassuk, hogy a megnyitás ne akadjon meg.
+        loadingCache = true
+        lifecycleScope.launch {
+            val cached = withContext(Dispatchers.IO) {
+                runCatching { MessageCache.load(this@ChatActivity, sessionId) }.getOrNull()
+            }
+            loadingCache = false
+            if (cached != null && cached.messages.isNotEmpty() && rawMessages.isEmpty()) {
+                applyCachedChat(cached)
+            } else if (rawMessages.isEmpty() && !loadingMessages) {
+                // A közben beérkezett frissítéskérést ez az első betöltés pótolja.
+                refreshQueued = false
+                // Ha közben elhagytuk a képernyőt, a visszatéréskor töltünk.
+                if (!isFinishing && !isDestroyed && eventsJob?.isActive == true) loadInitial()
+            } else {
+                flushQueuedRefresh()
+            }
+        }
+    }
+
+    /** A gyorsítótárból megjelenített chat, utána csendes frissítés a szerverről. */
+    private fun applyCachedChat(cached: CachedChat) {
+        rawMessages.clear()
+        rawMessages.addAll(cached.messages)
+        olderCursor = cached.olderCursor
+        rowsDirty = true
+        render()
+        scrollToBottom()
+        // Ha régen jártunk itt, több üzenetet kérünk le, hogy ne maradjon
+        // ki a közben érkezett beszélgetés; friss gyorsítótárnál elég a pár.
+        val stale = System.currentTimeMillis() - cached.savedAt > CACHE_FRESH_MS
+        // Ez a lekérés a betöltés közben sorba állt frissítést is teljesíti.
+        refreshQueued = false
+        if (eventsJob?.isActive == true) {
             refreshTail(if (stale) INITIAL_LIMIT else TAIL_LIMIT)
         } else {
-            loadInitial()
+            // A képernyő elhagyása után ne induljon kérés; visszatéréskor jön.
+            refreshQueued = true
         }
     }
 
@@ -525,12 +584,16 @@ class ChatActivity : AppCompatActivity() {
     private fun saveCache() {
         if (sessionId.isBlank() || rawMessages.isEmpty()) return
         val snapshot = SessionParser.applyLive(rawMessages, live.snapshot())
-        runCatching { MessageCache.save(this, sessionId, snapshot, olderCursor) }
+        runCatching { MessageCache.save(this, sessionId, snapshot, olderCursor, background = true) }
     }
 
     /** Az első betöltés: csak a legutóbbi üzenetek, a régiek kurzora mellett. */
     private fun loadInitial() {
         if (sessionGone) return
+        if (loadingCache) {
+            refreshQueued = true
+            return
+        }
         if (loadingMessages) {
             refreshQueued = true
             return
@@ -542,6 +605,7 @@ class ChatActivity : AppCompatActivity() {
                 val page = api.messagePage(sessionId, INITIAL_LIMIT, order = "desc")
                 rawMessages.clear()
                 rawMessages.addAll(page.messages)
+                rowsDirty = true
                 olderCursor = page.olderCursor
                 loadingMessages = false
                 setConnected(true)
@@ -553,6 +617,9 @@ class ChatActivity : AppCompatActivity() {
                 // Ha kevés a látható sor, húzunk még egy adagot - de csak párszor.
                 fillScreen()
                 flushQueuedRefresh()
+            } catch (e: CancellationException) {
+                loadingMessages = false
+                throw e
             } catch (e: ApiException) {
                 loadingMessages = false
                 setConnected(false)
@@ -571,6 +638,9 @@ class ChatActivity : AppCompatActivity() {
                     openPairing()
                 }
                 flushQueuedRefresh()
+            } catch (e: CancellationException) {
+                loadingMessages = false
+                throw e
             } catch (e: Exception) {
                 loadingMessages = false
                 setConnected(false)
@@ -603,6 +673,9 @@ class ChatActivity : AppCompatActivity() {
                 reconcileLive()
                 render()
                 flushQueuedRefresh()
+            } catch (e: CancellationException) {
+                loadingMessages = false
+                throw e
             } catch (e: ApiException) {
                 loadingMessages = false
                 setConnected(false)
@@ -640,6 +713,7 @@ class ChatActivity : AppCompatActivity() {
                 rawMessages.add(msg)
             }
         }
+        rowsDirty = true
         // Nagyon hosszú beszélgetésnél se nőjön korlátlanul a memória.
         // A kurzort megtartjuk, hogy a régebbi üzenetek továbbra is elérhetők
         // legyenek (a gyorsítótár miatt nem tűnnek el a már betöltöttek).
@@ -692,9 +766,12 @@ class ChatActivity : AppCompatActivity() {
     /** A lista újrarajzolása a letöltött üzenetekből és az élő szövegből. */
     private fun render() {
         if (sessionGone) return
-        rows = mergeOptimistic(
-            SessionParser.parseMessagesFromList(rawMessages, liveTexts = live.snapshot())
-        )
+        // A nyers JSON feldolgozása csak akkor fut, ha az üzenetlista változott.
+        if (rowsDirty) {
+            rowBuilder.setMessages(rawMessages)
+            rowsDirty = false
+        }
+        rows = mergeOptimistic(rowBuilder.rows(live.snapshot()))
         // Ha már megjelent az új válasz, nincs miért „gondolkodik” buborék.
         if (awaitingReply && assistantKeys(rows) != knownAssistantKeys) {
             awaitingReply = false
@@ -750,6 +827,7 @@ class ChatActivity : AppCompatActivity() {
         }
         val before = adapter.itemCount
         rawMessages.addAll(0, fresh)
+        rowsDirty = true
         olderCursor = page.olderCursor
         render()
         if (keepPosition) {
@@ -805,6 +883,8 @@ class ChatActivity : AppCompatActivity() {
                 val info = api.sessionInfo(sessionId) ?: return@launch
                 if (info.allowAll == allow) return@launch
                 api.setAutoRun(sessionId, allow)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: ApiException) {
                 // nem baj, a következő megnyitáskor újra próbáljuk
             } catch (_: Exception) {
@@ -812,7 +892,8 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /** Csak a futás állapotát kérdezi le, ha az eseménysáv nem él. */    private fun refreshRunState() {
+    /** Csak a futás állapotát kérdezi le, ha az eseménysáv nem él. */
+    private fun refreshRunState() {
         if (sessionGone) return
         lifecycleScope.launch {
             try {
@@ -821,6 +902,8 @@ class ChatActivity : AppCompatActivity() {
                     running = info.running
                     updateBusyUi()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
         }
@@ -865,6 +948,8 @@ class ChatActivity : AppCompatActivity() {
             try {
                 Conn.api(this@ChatActivity).sendPrompt(sessionId, text)
                 scheduleRefresh(250)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 endWaiting()
                 pendingText = null
@@ -883,6 +968,8 @@ class ChatActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 Conn.api(this@ChatActivity).interrupt(sessionId)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
             endWaiting()
@@ -897,7 +984,13 @@ class ChatActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val api = Conn.api(this@ChatActivity)
-                val permissions = api.pendingPermissions(sessionId)
+                // A két kérést párhuzamosan küldjük: egy várakozás, feleannyi idő.
+                val (allPermissions, allForms) = coroutineScope {
+                    val permissionsJob = async { api.pendingPermissions(sessionId) }
+                    val formsJob = async { api.pendingForms(sessionId) }
+                    permissionsJob.await() to formsJob.await()
+                }
+                val permissions = allPermissions
                     .filterNot { suppressedChoices.contains(it.id) }
 
                 // Ha a parancsok automatikus futtatása be van kapcsolva, a
@@ -924,7 +1017,7 @@ class ChatActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                val forms = api.pendingForms(sessionId)
+                val forms = allForms
                     .filterNot { suppressedChoices.contains(it.id) }
                 if (forms.isNotEmpty()) {
                     val form = forms.first()
@@ -936,6 +1029,8 @@ class ChatActivity : AppCompatActivity() {
                     choicePanel.hide()
                     updateEmptyState()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ApiException) {
                 if (e.status == 401) openPairing()
             } catch (_: Exception) {
@@ -969,6 +1064,8 @@ class ChatActivity : AppCompatActivity() {
                 } else {
                     choicePanel.showError(e.message ?: "A válasz küldése nem sikerült.")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 choicePanel.showError(e.message ?: "A válasz küldése nem sikerült.")
             }
@@ -997,6 +1094,8 @@ class ChatActivity : AppCompatActivity() {
                 } else {
                     choicePanel.showError(e.message ?: "A kérdés törlése nem sikerült.")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 choicePanel.showError(e.message ?: "A kérdés törlése nem sikerült.")
             }
@@ -1025,6 +1124,8 @@ class ChatActivity : AppCompatActivity() {
                 } else {
                     choicePanel.showError(e.message ?: "A válasz küldése nem sikerült.")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 choicePanel.showError(e.message ?: "A válasz küldése nem sikerült.")
             }
@@ -1083,6 +1184,8 @@ class ChatActivity : AppCompatActivity() {
                     e.message ?: getString(R.string.rename_failed),
                     android.widget.Toast.LENGTH_LONG
                 ).show()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.widget.Toast.makeText(
                     this@ChatActivity,
@@ -1124,6 +1227,8 @@ class ChatActivity : AppCompatActivity() {
                     e.message ?: getString(R.string.delete_failed),
                     android.widget.Toast.LENGTH_LONG
                 ).show()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.widget.Toast.makeText(
                     this@ChatActivity,

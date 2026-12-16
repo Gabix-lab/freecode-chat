@@ -46,6 +46,28 @@ object MessageCache {
             size > MAX_MEMORY
     }
 
+    /**
+     * A fájlműveletek egyetlen háttérszálon futnak, így az írások sorrendje
+     * megmarad, és a főszál nem vár a lemezre.
+     */
+    private val fileExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "freecode-cache").apply { isDaemon = true }
+    }
+
+    /**
+     * Beszélgetésenkénti verziószám: minden mentés és törlés növeli. Egy
+     * korábban sorba állított írás csak akkor fut le, ha azóta nem történt
+     * újabb mentés, törlés vagy teljes ürítés.
+     */
+    private val tokenLock = Any()
+    private val tokens = HashMap<String, Long>()
+
+    /** Csak a memóriában lévő példány (gyors, fájlolvasás nélkül); ha nincs, null. */
+    fun loadMemory(sessionId: String): CachedChat? {
+        if (sessionId.isBlank()) return null
+        return memory[sessionId]
+    }
+
     /** A korábban elmentett állapot, ha van; különben null. */
     fun load(context: Context, sessionId: String): CachedChat? {
         if (sessionId.isBlank()) return null
@@ -68,37 +90,70 @@ object MessageCache {
     /**
      * Elmenti a beszélgetés jelenlegi állapotát. Üres listát nem mentünk,
      * hogy egy hibás betöltés ne írja felül a jó gyorsítótárat.
+     *
+     * [background] = true esetén a memória azonnal frissül, a fájlba írás
+     * pedig egy háttérszálon történik, hogy a főszál ne akadjon meg.
+     * Sorban álló írások közül csak a legfrissebb készül el, és a törölt
+     * beszélgetés fájlja sem jelenik meg újra.
      */
     fun save(
         context: Context,
         sessionId: String,
         messages: List<JSONObject>,
-        olderCursor: String?
+        olderCursor: String?,
+        background: Boolean = false
     ) {
         if (sessionId.isBlank() || messages.isEmpty()) return
 
         val snapshot = CachedChat(messages.toList(), olderCursor, System.currentTimeMillis())
         memory[sessionId] = snapshot
-
-        runCatching {
-            val file = fileFor(context, sessionId)
-            file.parentFile?.mkdirs()
-            file.writeText(encode(snapshot))
-            file.setLastModified(System.currentTimeMillis())
-            prune(file.parentFile)
+        val token = synchronized(tokenLock) {
+            val next = (tokens[sessionId] ?: 0L) + 1L
+            tokens[sessionId] = next
+            next
         }
+        val appContext = context.applicationContext
+        val write = {
+            val current = synchronized(tokenLock) { tokens[sessionId] == token }
+            if (current) runCatching { writeFile(appContext, sessionId, snapshot) }
+        }
+        if (background) {
+            fileExecutor.execute { write() }
+        } else {
+            write()
+        }
+    }
+
+    private fun writeFile(context: Context, sessionId: String, snapshot: CachedChat) {
+        val file = fileFor(context, sessionId)
+        file.parentFile?.mkdirs()
+        file.writeText(encode(snapshot))
+        file.setLastModified(System.currentTimeMillis())
+        prune(file.parentFile)
     }
 
     /** A beszélgetés törlésekor a gyorsítótár is törlődik. */
     fun remove(context: Context, sessionId: String) {
         memory.remove(sessionId)
+        synchronized(tokenLock) {
+            tokens[sessionId] = (tokens[sessionId] ?: 0L) + 1L
+        }
         runCatching { fileFor(context, sessionId).delete() }
+        fileExecutor.execute {
+            runCatching { fileFor(context, sessionId).delete() }
+        }
     }
 
     /** Minden gyorsítótár törlése (pl. kapcsolat törlésekor). */
     fun clear(context: Context) {
         memory.clear()
+        synchronized(tokenLock) {
+            for (key in tokens.keys) tokens[key] = (tokens[key] ?: 0L) + 1L
+        }
         runCatching { dirFor(context).deleteRecursively() }
+        fileExecutor.execute {
+            runCatching { dirFor(context).deleteRecursively() }
+        }
     }
 
     /** Csak a memóriabeli példányok eldobása (teszthez / újraindítás után). */

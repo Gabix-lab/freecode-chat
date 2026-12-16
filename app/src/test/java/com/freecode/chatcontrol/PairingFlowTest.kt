@@ -63,7 +63,7 @@ class PairingFlowTest {
         clipboard.setPrimaryClip(
             ClipData.newPlainText(
                 "Freecode",
-                "Cim: https://abc123.ngrok-free.dev\nParosito kod: mG3wX2KucgvqdWArLXE-Ig"
+                "Cim: https://pelda.example.dev\nParosito kod: mG3wX2KucgvqdWArLXE-Ig"
             )
         )
 
@@ -71,7 +71,28 @@ class PairingFlowTest {
 
         val host = activity.findViewById<TextInputEditText>(R.id.hostInput).text.toString()
         val code = activity.findViewById<TextInputEditText>(R.id.codeInput).text.toString()
-        assertEquals("https://abc123.ngrok-free.dev", host)
+        assertEquals("https://pelda.example.dev", host)
+        assertEquals("mG3wX2KucgvqdWArLXE-Ig", code)
+    }
+
+    @Test
+    fun `tailscale cim is kiemelheto a gep szovegebol`() {
+        val activity = Robolectric.buildActivity(PairingActivity::class.java).setup().get()
+        activity.findViewById<View>(R.id.forwardButton).performClick()
+
+        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(
+            ClipData.newPlainText(
+                "Freecode",
+                "Szerver címe:  100.65.212.101:4096\nPárosító kód:  mG3wX2KucgvqdWArLXE-Ig"
+            )
+        )
+
+        activity.findViewById<View>(R.id.pasteHostButton).performClick()
+
+        val host = activity.findViewById<TextInputEditText>(R.id.hostInput).text.toString()
+        val code = activity.findViewById<TextInputEditText>(R.id.codeInput).text.toString()
+        assertEquals("100.65.212.101:4096", host)
         assertEquals("mG3wX2KucgvqdWArLXE-Ig", code)
     }
 

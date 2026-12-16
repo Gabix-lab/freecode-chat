@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -40,7 +41,6 @@ class SessionsActivity : AppCompatActivity() {
 
     private var allSessions: List<SessionSummary> = emptyList()
     private var query: String = ""
-    private var loadedOnce = false
 
     /** projektazonosító -> gyökérmappa; a gép csoportosítása szerint. */
     private var projectRoots: Map<String, String> = emptyMap()
@@ -58,6 +58,13 @@ class SessionsActivity : AppCompatActivity() {
     private var reloadQueued = false
     private var eventsSeen = false
     private var lastSyncAt = 0L
+    private var syncQueued = false
+
+    /** A képernyő látható-e (csak ilyenkor fogyaszthat adatot a lista). */
+    private var screenActive = false
+
+    /** Az első onResume még ne kérjen rá a frissen betöltött listára. */
+    private var firstResume = true
 
     private val pairingLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -127,20 +134,21 @@ class SessionsActivity : AppCompatActivity() {
             openPairing()
         } else {
             statusText.text = Conn.label(this)
-            val hadCache = showCachedList()
-            loadSessions(!hadCache)
+            // A mentett lista a háttérszálon olvasódik be, hogy a megnyitás
+            // azonnal megjelenjen; utána jön a frissítés.
+            loadCachedListAsync {
+                loadSessions(false)
+            }
         }
-        // Az onCreate már betöltött; a közvetlen utána következő onResume
-        // ne indítson második, felesleges kérést.
-        loadedOnce = true
     }
 
     override fun onResume() {
         super.onResume()
         if (!Prefs.isPaired(this)) return
         statusText.text = Conn.label(this)
-        if (loadedOnce) {
-            loadedOnce = false
+        if (firstResume) {
+            // Az onCreate már elindította a betöltést; ne kérjünk rá még egyszer.
+            firstResume = false
             return
         }
         loadSessions(true)
@@ -152,16 +160,23 @@ class SessionsActivity : AppCompatActivity() {
      */
     override fun onStart() {
         super.onStart()
+        screenActive = true
         if (Prefs.isPaired(this)) listenToEvents()
     }
 
     override fun onStop() {
         super.onStop()
+        screenActive = false
         eventsJob?.cancel()
         syncJob?.cancel()
+        loadJob?.cancel()
         eventsJob = null
         syncJob = null
+        loadJob = null
         eventsSeen = false
+        syncQueued = false
+        reloadQueued = false
+        swipe.isRefreshing = false
     }
 
     private fun openPairing() {
@@ -230,24 +245,38 @@ class SessionsActivity : AppCompatActivity() {
     }
 
     /**
-     * A legutóbb lementett lista azonnali megjelenítése. Igaz, ha volt mit
-     * mutatni, ilyenkor a frissítés csendben, pörgő nélkül fut.
+     * A legutóbb lementett lista azonnali megjelenítése. A fájl olvasása és
+     * feldolgozása háttérszálon történik, így a lista megnyitása nem akad meg.
+     * Ha volt mit mutatni, a frissítés csendben, pörgő nélkül fut.
      */
-    private fun showCachedList(): Boolean {
-        val snapshot = SessionListCache.load(this) ?: return false
-        return runCatching {
-            val sessions = SessionParser.parseSessions(JSONObject(snapshot.sessionsRaw))
-            if (sessions.isEmpty()) return false
-            val roots = SessionParser.parseProjectRoots(snapshot.rootsRaw)
-            if (roots.isNotEmpty()) projectRoots = roots
-            allSessions = sessions
-            applyFilter()
-            true
-        }.getOrDefault(false)
+    private fun loadCachedListAsync(onDone: (hadCache: Boolean) -> Unit) {
+        lifecycleScope.launch {
+            val parsed = withContext(Dispatchers.IO) {
+                runCatching {
+                    val snapshot = SessionListCache.load(this@SessionsActivity) ?: return@runCatching null
+                    val sessions = SessionParser.parseSessions(JSONObject(snapshot.sessionsRaw))
+                    if (sessions.isEmpty()) return@runCatching null
+                    val roots = SessionParser.parseProjectRoots(snapshot.rootsRaw)
+                    Pair(sessions, roots)
+                }.getOrNull()
+            }
+            if (!screenActive) {
+                // Ha közben elhagytuk a képernyőt, a visszatéréskor töltünk.
+                return@launch
+            }
+            if (parsed != null) {
+                val (sessions, roots) = parsed
+                if (roots.isNotEmpty()) projectRoots = roots
+                allSessions = sessions
+                applyFilter()
+            }
+            onDone(parsed != null)
+        }
     }
 
     private fun loadSessions(showSpinner: Boolean) {
         if (!Prefs.isPaired(this)) return
+        if (!screenActive) return
         if (loadJob?.isActive == true) {
             // Egy már futó kérés végén úgyis behozzuk a legfrissebb állapotot.
             reloadQueued = true
@@ -258,16 +287,20 @@ class SessionsActivity : AppCompatActivity() {
             try {
                 val api = Conn.api(this@SessionsActivity)
                 // A listát és a projektgyökereket egyszerre kérjük le:
-                // egy kézfogás, feleannyi várakozás.
-                val (sessionsRaw, rootsRaw, sessions, roots) = coroutineScope {
-                    val sessionsJob = async { api.listSessionsRaw() }
-                    val rootsJob = async { runCatching { api.listProjectRootsRaw() }.getOrDefault("") }
-                    val sRaw = sessionsJob.await()
-                    val rRaw = rootsJob.await()
-                    val s = SessionParser.parseSessions(JSONObject(sRaw))
-                    val r = SessionParser.parseProjectRoots(rRaw)
-                    ListResult(sRaw, rRaw, s, r)
+                // egy kézfogás, feleannyi várakozás. A feldolgozás is
+                // háttérszálon fut, hogy a lista ne akadjon meg.
+                val result = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        val sessionsJob = async { api.listSessionsRaw() }
+                        val rootsJob = async { runCatching { api.listProjectRootsRaw() }.getOrDefault("") }
+                        val sRaw = sessionsJob.await()
+                        val rRaw = rootsJob.await()
+                        val s = SessionParser.parseSessions(JSONObject(sRaw))
+                        val r = SessionParser.parseProjectRoots(rRaw)
+                        ListResult(sRaw, rRaw, s, r)
+                    }
                 }
+                val (sessionsRaw, rootsRaw, sessions, roots) = result
                 if (roots.isNotEmpty()) projectRoots = roots
                 allSessions = sessions
                 loadFailed = false
@@ -277,6 +310,8 @@ class SessionsActivity : AppCompatActivity() {
                 withContext(Dispatchers.IO) {
                     SessionListCache.save(this@SessionsActivity, sessionsRaw, rootsRaw)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ApiException) {
                 loadFailed = true
                 applyFilter()
@@ -298,7 +333,7 @@ class SessionsActivity : AppCompatActivity() {
                 loadJob = null
                 if (reloadQueued) {
                     reloadQueued = false
-                    loadSessions(false)
+                    if (screenActive) loadSessions(false)
                 }
             }
         }
@@ -326,6 +361,8 @@ class SessionsActivity : AppCompatActivity() {
                         eventsSeen = true
                         handleListEvent(event)
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     android.util.Log.d(
                         "FreecodeChat",
@@ -333,8 +370,7 @@ class SessionsActivity : AppCompatActivity() {
                     )
                 }
                 eventsSeen = false
-                if (!Prefs.isPaired(this@SessionsActivity)) break
-                scheduleSync()
+                if (isActive && Prefs.isPaired(this@SessionsActivity)) scheduleSync()
                 delay(RECONNECT_MS)
             }
         }
@@ -372,6 +408,10 @@ class SessionsActivity : AppCompatActivity() {
      * (pl. egy futás eleje) egyetlen kéréssé olvadnak össze.
      */
     private fun scheduleSync() {
+        if (!screenActive) {
+            syncQueued = true
+            return
+        }
         if (syncJob?.isActive == true) return
         syncJob = lifecycleScope.launch {
             val wait = (SYNC_GAP_MS - (System.currentTimeMillis() - lastSyncAt)).coerceAtLeast(0)
@@ -394,15 +434,21 @@ class SessionsActivity : AppCompatActivity() {
             return
         }
         val directory = chosenDirectory()
+        // Az ügynököt és a modellt a legutóbbi beszélgetésből vesszük át, így
+        // nem kell külön kérés a szerverhez.
+        val template = allSessions.maxByOrNull { it.updatedAt }
+            ?.takeIf { it.agent.isNotBlank() || it.modelId.isNotBlank() }
         lifecycleScope.launch {
             try {
                 val session = Conn.api(this@SessionsActivity)
-                    .createSession(getString(R.string.new_chat), directory)
+                    .createSession(getString(R.string.new_chat), directory, template)
                 if (directory.isNotBlank()) Prefs.setNewChatDirectory(this@SessionsActivity, directory)
                 // Az új beszélgetés mappája legyen nyitva, hogy rögtön látszódjon.
                 val key = SessionGroups.keyFor(session.directory, session.projectID)
                 if (collapsedGroups.contains(key)) setGroupCollapsed(key, false)
                 openChat(session)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ApiException) {
                 Toast.makeText(this@SessionsActivity, e.message, Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
@@ -574,6 +620,8 @@ class SessionsActivity : AppCompatActivity() {
                     getString(R.string.chat_renamed),
                     Toast.LENGTH_SHORT
                 ).show()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ApiException) {
                 Toast.makeText(this@SessionsActivity, e.message, Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
@@ -608,6 +656,8 @@ class SessionsActivity : AppCompatActivity() {
                     getString(R.string.chat_deleted),
                     Toast.LENGTH_SHORT
                 ).show()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ApiException) {
                 Toast.makeText(this@SessionsActivity, e.message, Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
