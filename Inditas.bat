@@ -1,19 +1,19 @@
 @echo off
 chcp 65001 >nul
-title Freecode Chat - indítás
+title Freecode Chat - inditas
 cd /d "%~dp0"
 
 echo.
-echo   Freecode Chat  ·  indítás
+echo   Freecode Chat  -  inditas
 echo   -------------------------
 echo.
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "tools\freecode-lan.ps1"
 
 echo.
-echo   Ha fentebb látszik a "Szerver címe" és a "Párosító kód", kész vagy.
-echo   A telefonon (Tailscale bekapcsolva) ezt a két adatot kell beírni az appban.
+echo   Ha fentebb latszik a Szerver cime es a Parositasi kod, kesz vagy.
+echo   A telefonon (Tailscale bekapcsolva) ezt a ket adatot kell beirni az appban.
 echo.
-echo   Leállítás: kattints a Leallitas.bat fájlra.
+echo   Leallitas: kattints a Leallitas.bat fajlra.
 echo.
 pause
