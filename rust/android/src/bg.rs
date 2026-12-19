@@ -161,7 +161,7 @@ pub fn spawn_resolve(host: String, token: String) {
     });
 }
 
-pub fn spawn_sessions(host: String, token: String, cache_dir: PathBuf) {
+pub fn spawn_sessions(host: String, token: String, cache_dir: PathBuf, deleted: Vec<String>) {
     spawn(async move {
         let api = net::Api::new(&host, &token);
         let s_fut = api.list_sessions_raw(100);
@@ -172,12 +172,26 @@ pub fn spawn_sessions(host: String, token: String, cache_dir: PathBuf) {
         let result = match s_res {
             Ok(s_raw) => {
                 let parsed = tokio::task::spawn_blocking(move || {
-                    let sessions = match serde_json::from_str::<Value>(&s_raw) {
-                        Ok(v) => session_parser::parse_sessions(&v),
-                        Err(_) => Vec::new(),
+                    let parsed = serde_json::from_str::<Value>(&s_raw);
+                    let mut value = parsed.as_ref().ok().cloned();
+                    if !deleted.is_empty() {
+                        if let Some(arr) = value.as_mut().and_then(|v| v.get_mut("data")).and_then(|d| d.as_array_mut()) {
+                            arr.retain(|s| {
+                                let id = s.get("id").and_then(|x| x.as_str()).unwrap_or("");
+                                !deleted.iter().any(|d| d == id)
+                            });
+                        }
+                    }
+                    let sessions = match &value {
+                        Some(v) => session_parser::parse_sessions(v),
+                        None => Vec::new(),
                     };
                     let roots = session_parser::parse_project_roots(&r_raw);
-                    let _ = cache::save_list(&cache_dir, &s_raw, &r_raw);
+                    let saved = match (parsed.is_err(), deleted.is_empty(), &value) {
+                        (false, false, Some(v)) => v.to_string(),
+                        _ => s_raw,
+                    };
+                    let _ = cache::save_list(&cache_dir, &saved, &r_raw);
                     (sessions, roots)
                 })
                 .await;

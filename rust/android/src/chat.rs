@@ -555,6 +555,33 @@ impl ChatState {
         }
     }
 
+    /// Az app újra előtérbe került: az eseménysáv újraindítása és frissítés.
+    pub fn resume(&mut self, app: &mut App) {
+        if self.session_id.is_empty() {
+            return;
+        }
+        self.events_alive = false;
+        self.poll_at = None;
+        if !app.chat_stream.is_running() {
+            app.chat_stream.start(
+                crate::bg::StreamScope::Chat,
+                app.prefs.host.clone(),
+                app.prefs.token.clone(),
+                Some(self.session_id.clone()),
+            );
+        }
+        if self.session_gone {
+            return;
+        }
+        self.refresh_run_state(app);
+        self.refresh_pending(app);
+        if self.raw_messages.is_empty() {
+            self.load_initial(app);
+        } else {
+            self.refresh_tail(app, TAIL_LIMIT);
+        }
+    }
+
     pub fn tick(&mut self, app: &mut App, now: Instant) -> Option<Instant> {
         if self.session_id.is_empty() {
             return None;

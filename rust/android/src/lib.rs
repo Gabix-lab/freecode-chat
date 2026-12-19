@@ -50,6 +50,8 @@ pub struct App {
     /// Ha a chat állapotát a ui/logika közben kívülről kicserélik (pl. visszalépés
     /// a listára), a generáció nő, és a félretett példány nem íródik vissza.
     pub chat_epoch: u64,
+    /// Az app ablaka előtérben van-e (a legutóbb látott állapot).
+    pub visible: bool,
     pub ev_rx: Receiver<Ev>,
     toast_text: String,
     toast_until: Option<Instant>,
@@ -88,6 +90,7 @@ impl App {
             sess,
             chat: ChatState::default(),
             chat_epoch: 0,
+            visible: true,
             ev_rx,
             toast_text: String::new(),
             toast_until: None,
@@ -276,6 +279,18 @@ impl eframe::App for App {
         let _ = self.ime.poll();
         while let Ok(ev) = self.ev_rx.try_recv() {
             self.handle_event(ev);
+        }
+        // Előtérbe visszatérés: a folyamok a háttérben leálltak, ilyenkor
+        // újraindítjuk őket és frissen lekérjük a listát (ne maradjon fantom).
+        let visible = platform::app_visible();
+        if visible != self.visible {
+            self.visible = visible;
+            if visible {
+                self.on_app_visible();
+            }
+        }
+        if !self.visible {
+            ctx.request_repaint_after(Duration::from_millis(600));
         }
         // A billentyűzet magassága (képpontban) csak nyitott IME mellett kell.
         if self.ime.active.is_some()

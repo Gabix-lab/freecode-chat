@@ -1,6 +1,6 @@
 //! Beszélgetések képernyő: mappánkénti lista, keresés, szinkron, dialógusok.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, Layout, Margin, Order, Rect, RichText, Sense, Stroke, Ui, Vec2};
@@ -30,6 +30,9 @@ pub enum SessDialog {
 
 pub struct SessionsState {
     pub sessions: Vec<SessionSummary>,
+    /// Ebben a futásban törölt beszélgetések: késve érkező vagy cache-elt
+    /// listákból is kiszűrjük őket, ne jelenjenek meg fantomként.
+    pub deleted: HashSet<String>,
     pub roots: HashMap<String, String>,
     pub query: String,
     pub loading: bool,
@@ -51,6 +54,7 @@ impl Default for SessionsState {
     fn default() -> Self {
         Self {
             sessions: Vec::new(),
+            deleted: HashSet::new(),
             roots: HashMap::new(),
             query: String::new(),
             loading: false,
@@ -81,6 +85,7 @@ impl SessionsState {
 impl App {
     pub fn clear_list_shown(&mut self) {
         self.sess.sessions.clear();
+        self.sess.deleted.clear();
         self.sess.roots.clear();
         self.sess.loading = false;
         self.sess.reload_queued = false;
@@ -118,13 +123,52 @@ impl App {
         );
     }
 
+    /// A beszélgetés törlése: azonnal kiveszük a listából és a cache-ből, és
+    /// megjegyezzük, hogy későbbi listaválaszok se hozzák vissza.
+    pub fn sess_note_deleted(&mut self, session_id: &str) {
+        if session_id.trim().is_empty() {
+            return;
+        }
+        self.sess.deleted.insert(session_id.to_string());
+        self.sess.sessions.retain(|x| x.id != session_id);
+        self.cache.remove(session_id);
+    }
+
+    /// Az app újra előtérbe került: a folyamok újraindítása és frissítés.
+    pub fn on_app_visible(&mut self) {
+        if !self.prefs.is_paired() {
+            return;
+        }
+        match self.screen {
+            Screen::Sessions => {
+                self.sess.events_seen = false;
+                self.sess.sync_due = None;
+                self.sess.last_sync_at = None;
+                if !self.list_stream.is_running() {
+                    self.list_stream.start(
+                        StreamScope::List,
+                        self.prefs.host.clone(),
+                        self.prefs.token.clone(),
+                        None,
+                    );
+                }
+                self.sessions_load();
+            }
+            Screen::Chat => {
+                self.with_chat(|chat, app| chat.resume(app));
+            }
+            Screen::Pairing => {}
+        }
+    }
+
     fn sessions_apply_cache(&mut self) {
         if !self.sess.sessions.is_empty() {
             return;
         }
         if let Some(snapshot) = cache::load_list(&self.cache_dir) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&snapshot.sessions_raw) {
-                let sessions = session_parser::parse_sessions(&v);
+                let mut sessions = session_parser::parse_sessions(&v);
+                sessions.retain(|x| !self.sess.deleted.contains(&x.id));
                 if !sessions.is_empty() {
                     self.sess.sessions = sessions;
                 }
@@ -149,6 +193,7 @@ impl App {
             self.prefs.host.clone(),
             self.prefs.token.clone(),
             self.cache_dir.clone(),
+            self.sess.deleted.iter().cloned().collect(),
         );
     }
 
@@ -188,10 +233,11 @@ impl App {
     ) {
         self.sess.loading = false;
         match result {
-            Ok((sessions, roots)) => {
+            Ok((mut sessions, roots)) => {
                 if !roots.is_empty() {
                     self.sess.roots = roots;
                 }
+                sessions.retain(|x| !self.sess.deleted.contains(&x.id));
                 self.sess.sessions = sessions;
                 self.sess.load_failed = false;
                 self.sess.status_ok = true;
@@ -254,8 +300,7 @@ impl App {
                     }
                     "session.deleted" => {
                         if !id.is_empty() {
-                            self.sess.sessions.retain(|x| x.id != id);
-                            self.cache.remove(&id);
+                            self.sess_note_deleted(&id);
                         }
                     }
                     _ => {}
@@ -466,8 +511,7 @@ impl App {
                 self.chat.busy_action = false;
                 match result {
                     Ok(()) => {
-                        self.cache.remove(&session_id);
-                        self.sess.sessions.retain(|x| x.id != session_id);
+                        self.sess_note_deleted(&session_id);
                         self.toast(s::CHAT_DELETED);
                         if from_chat {
                             self.enter_sessions();
@@ -479,8 +523,7 @@ impl App {
                             return;
                         }
                         if from_chat && e.status == 404 {
-                            self.cache.remove(&session_id);
-                            self.sess.sessions.retain(|x| x.id != session_id);
+                            self.sess_note_deleted(&session_id);
                             self.enter_sessions();
                             return;
                         }
