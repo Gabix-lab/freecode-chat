@@ -245,6 +245,27 @@ A natív felület, a szövegbevitel (IME) és az API-kód a `rust/android/src`
 alatt van; a `minSdk 26`. A kiadási APK aláírásához a gyökérben lévő
 `keystore.properties` fájlra van szükség (lásd lejjebb).
 
+### Tesztelés érintés-injektálással (adb)
+
+A telefon nem rootolt, a MIUI pedig letiltja az `adb shell input`-ot, ezért az
+app saját maga is tud koppintást, hosszú nyomást, húzást és szövegbevitelt
+fogadni egy **csak helyi** (`127.0.0.1`) TCP porton (`rust/android/src/testinput.rs`).
+A port alapból `47123`; a `FREECODE_TEST_INPUT_PORT` környezeti változóval vagy
+az `input_port` indító extrával átállítható. Eléréséhez a gépen:
+
+```powershell
+adb forward tcp:47123 tcp:47123
+.\tools\erintes.ps1 info                      # nézet, aktív mező, állapot
+.\tools\erintes.ps1 tap 360 690               # koppintás (screencap képpont)
+.\tools\erintes.ps1 long 360 690 1100         # hosszú nyomás
+.\tools\erintes.ps1 drag 360 1000 360 400 350 # húzás / görgetés
+.\tools\erintes.ps1 text "Szia"               # beírás az aktív mezőbe
+```
+
+A felületi elemek a valódi `screencap` képen mért pontokkal címezhetők
+(720×1600 képpont a 360×800-as képernyőn). A csatorna a hálózaton kívülről nem
+érhető el, és csak akkor válaszol, ha az app fut.
+
 A kiadási APK aláírásához a projekt gyökerében egy `keystore.properties` kell
 (nincs a repóban, és nem is kerülhet fel):
 

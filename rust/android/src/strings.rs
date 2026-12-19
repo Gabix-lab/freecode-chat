@@ -107,7 +107,7 @@ pub const CREATE_FAILED: &str = "Nem sikerült létrehozni a beszélgetést.";
 pub const FREECODE: &str = "Freecode";
 
 pub fn older_tools(hidden: usize) -> String {
-    format!("⋯ {hidden} korábbi eszközhívás")
+    format!("… {hidden} korábbi eszközhívás")
 }
 
 // ---- kérdés- és engedélypanel

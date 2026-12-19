@@ -10,6 +10,7 @@ mod pairing;
 mod platform;
 mod sessions;
 mod strings;
+mod testinput;
 mod theme;
 
 use std::path::PathBuf;
@@ -46,6 +47,9 @@ pub struct App {
     pub pair: PairingState,
     pub sess: SessionsState,
     pub chat: ChatState,
+    /// Ha a chat állapotát a ui/logika közben kívülről kicserélik (pl. visszalépés
+    /// a listára), a generáció nő, és a félretett példány nem íródik vissza.
+    pub chat_epoch: u64,
     pub ev_rx: Receiver<Ev>,
     toast_text: String,
     toast_until: Option<Instant>,
@@ -60,6 +64,7 @@ pub struct App {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
+        testinput::install(&cc.egui_ctx);
         let ev_rx = bg::init(cc.egui_ctx.clone());
         let prefs = platform::load_prefs();
         let dir_str = platform::files_dir();
@@ -82,6 +87,7 @@ impl App {
             pair,
             sess,
             chat: ChatState::default(),
+            chat_epoch: 0,
             ev_rx,
             toast_text: String::new(),
             toast_until: None,
@@ -92,6 +98,12 @@ impl App {
             pending_send: platform::launch_extra("send_text").trim().to_string(),
             pending_send_at: None,
         };
+        testinput::note(format!(
+            "new paired={} open={:?} send={:?}",
+            app.prefs.is_paired(),
+            app.pending_open,
+            app.pending_send
+        ));
         if app.prefs.is_paired() {
             app.enter_sessions();
         } else {
@@ -121,22 +133,29 @@ impl App {
     }
 
     pub fn open_chat(&mut self, sess: SessionSummary) {
+        self.chat_epoch = self.chat_epoch.wrapping_add(1);
         let mut chat = std::mem::take(&mut self.chat);
         chat.open_chat(self, sess);
         self.chat = chat;
     }
 
     pub fn chat_tick(&mut self, now: Instant) -> Option<Instant> {
+        let epoch = self.chat_epoch;
         let mut chat = std::mem::take(&mut self.chat);
         let next = chat.tick(self, now);
-        self.chat = chat;
+        if self.chat_epoch == epoch {
+            self.chat = chat;
+        }
         next
     }
 
     fn with_chat<R>(&mut self, f: impl FnOnce(&mut ChatState, &mut App) -> R) -> R {
+        let epoch = self.chat_epoch;
         let mut chat = std::mem::take(&mut self.chat);
         let r = f(&mut chat, self);
-        self.chat = chat;
+        if self.chat_epoch == epoch {
+            self.chat = chat;
+        }
         r
     }
 
@@ -274,6 +293,9 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
 
+        // Teszt-injektáló csatorna: parancsok feldolgozása és gesztusok léptetése.
+        let next_input = testinput::tick(self, ctx, now);
+
         self.sessions_tick(now);
         // Indító extra: megadott beszélgetés megnyitása a lista betöltése után.
         if !self.pending_open.is_empty()
@@ -282,6 +304,7 @@ impl eframe::App for App {
         {
             let id = std::mem::take(&mut self.pending_open);
             if let Some(sess) = self.sess.sessions.iter().find(|x| x.id == id).cloned() {
+                testinput::note("open_pending");
                 self.open_chat(sess);
                 if !self.pending_send.is_empty() {
                     self.pending_send_at = Some(now + Duration::from_millis(1500));
@@ -319,6 +342,10 @@ impl eframe::App for App {
             let wait = due.saturating_duration_since(Instant::now());
             ctx.request_repaint_after(wait);
         }
+        if let Some(at) = next_input {
+            let wait = at.saturating_duration_since(Instant::now());
+            ctx.request_repaint_after(wait);
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
@@ -329,9 +356,12 @@ impl eframe::App for App {
             Screen::Pairing => self.pairing_ui(ui),
             Screen::Sessions => self.sessions_ui(ui),
             Screen::Chat => {
+                let epoch = self.chat_epoch;
                 let mut chat = std::mem::take(&mut self.chat);
                 chat.chat_ui(self, ui);
-                self.chat = chat;
+                if self.chat_epoch == epoch {
+                    self.chat = chat;
+                }
             }
         });
         self.toast_ui(&ctx, usable);

@@ -747,7 +747,7 @@ dependencies = [
 
 [[package]]
 name = "freecode-chat-android"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "android-activity",
  "eframe",
@@ -764,7 +764,7 @@ dependencies = [
 
 [[package]]
 name = "freecode-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "hex",
  "libc",
@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "freecode-launcher"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "serde_json",
 ]

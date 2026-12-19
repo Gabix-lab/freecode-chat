@@ -286,7 +286,7 @@ impl ChatState {
         }
 
         let do_scroll_bottom = self.scroll_to_bottom;
-        let mut scroll = ScrollArea::vertical()
+        let scroll = ScrollArea::vertical()
             .id_salt("chat_scroll")
             .auto_shrink([false, false])
             .stick_to_bottom(true)
@@ -296,9 +296,6 @@ impl ChatState {
                 top: 12,
                 bottom: 10,
             });
-        if do_scroll_bottom {
-            scroll = scroll.vertical_scroll_offset(f32::INFINITY);
-        }
         self.scroll_to_bottom = false;
 
         let mut copy_text: Option<String> = None;
@@ -349,6 +346,13 @@ impl ChatState {
                 }
             }
             ui.add_space(4.0);
+            if do_scroll_bottom {
+                // A tartalom a keret végén a látható terület aljára ugrik (animáció nélkül).
+                ui.scroll_to_cursor_animation(
+                    Some(Align::BOTTOM),
+                    egui::style::ScrollAnimation::none(),
+                );
+            }
         });
 
         let max_y = (out.content_size.y - out.inner_rect.height()).max(0.0);
@@ -563,6 +567,7 @@ fn user_row_ui(ui: &mut Ui, text: &str) -> bool {
 /// Visszaad: `Some(true)` = a Másolás gombra kattintottak, `Some(false)` = hosszú érintés.
 fn assistant_row_ui(ui: &mut Ui, texts: &[String], tools: &[ToolRow]) -> Option<bool> {
     let mut result: Option<bool> = None;
+    let mut copy_rect: Option<Rect> = None;
     let full_w = ui.available_width();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
@@ -589,52 +594,71 @@ fn assistant_row_ui(ui: &mut Ui, texts: &[String], tools: &[ToolRow]) -> Option<
                 bottom: 10,
             })
             .show(ui, |ui| {
-                ui.set_width(inner_w);
-                let mut has_body = false;
-                for text in texts {
-                    if text.trim().is_empty() {
-                        continue;
+                // A Frame a szülő (vízszintes) layoutját örökli, ezért a
+                // buborék tartalmát külön, felülről lefelé rendezzük.
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(inner_w);
+                    let mut has_body = false;
+                    for text in texts {
+                        if text.trim().is_empty() {
+                            continue;
+                        }
+                        if has_body {
+                            ui.add_space(8.0);
+                        }
+                        has_body = true;
+                        markdown_ui(ui, text);
                     }
-                    if has_body {
-                        ui.add_space(8.0);
+                    if !tools.is_empty() {
+                        if has_body {
+                            ui.add_space(8.0);
+                        }
+                        let hidden = tools.len().saturating_sub(4);
+                        if hidden > 0 {
+                            ui.add(
+                                egui::Label::new(theme::body(
+                                    s::older_tools(hidden),
+                                    11.0,
+                                    theme::TEXT_MUTED,
+                                ))
+                                .wrap()
+                                .selectable(false),
+                            );
+                        }
+                        for tool in tools.iter().skip(hidden) {
+                            ui.add_space(6.0);
+                            tool_chip_ui(ui, tool);
+                        }
+                        if tools.iter().any(|t| t.is_running()) {
+                            ui.ctx().request_repaint_after(Duration::from_millis(90));
+                        }
                     }
-                    has_body = true;
-                    markdown_ui(ui, text);
-                }
-                if !tools.is_empty() {
-                    if has_body {
-                        ui.add_space(8.0);
+                    let combined = texts.join("\n\n");
+                    if !combined.trim().is_empty() {
+                        ui.add_space(4.0);
+                        let (clicked, rect) = copy_button(ui);
+                        copy_rect = Some(rect);
+                        if clicked {
+                            result = Some(true);
+                        }
                     }
-                    let hidden = tools.len().saturating_sub(4);
-                    if hidden > 0 {
-                        ui.add(
-                            egui::Label::new(theme::body(
-                                s::older_tools(hidden),
-                                11.0,
-                                theme::TEXT_MUTED,
-                            ))
-                            .wrap()
-                            .selectable(false),
-                        );
-                    }
-                    for tool in tools.iter().skip(hidden) {
-                        ui.add_space(6.0);
-                        tool_chip_ui(ui, tool);
-                    }
-                    if tools.iter().any(|t| t.is_running()) {
-                        ui.ctx().request_repaint_after(Duration::from_millis(90));
-                    }
-                }
-                let combined = texts.join("\n\n");
-                if !combined.trim().is_empty() {
-                    ui.add_space(4.0);
-                    if copy_button(ui) {
-                        result = Some(true);
-                    }
-                }
+                });
             });
-        if result.is_none() && out.response.interact(Sense::click()).long_touched() {
-            result = Some(false);
+        if result.is_none() {
+            // A hosszú nyomás területe ne fedje a Másolás gombot, különben a
+            // buborék „elnyelné” a gomb kattintását (a később regisztrált
+            // widget számít felül).
+            let mut hit_rect = out.response.rect;
+            if let Some(cr) = copy_rect {
+                hit_rect.max.y = (cr.min.y - 4.0).max(hit_rect.min.y);
+            }
+            if hit_rect.is_positive()
+                && ui
+                    .interact(hit_rect, out.response.id.with("long_press"), Sense::click())
+                    .long_touched()
+            {
+                result = Some(false);
+            }
         }
     });
     ui.add_space(10.0);
@@ -765,7 +789,9 @@ fn tool_chip_ui(ui: &mut Ui, tool: &ToolRow) {
         });
 }
 
-fn copy_button(ui: &mut Ui) -> bool {
+/// A „Másolás” gomb: visszaadja, hogy rákattintottak-e (vagy hosszan
+/// megnyomták), és a gomb területét.
+fn copy_button(ui: &mut Ui) -> (bool, Rect) {
     let font = FontId::proportional(11.5);
     let g = ui
         .painter()
@@ -796,7 +822,7 @@ fn copy_button(ui: &mut Ui) -> bool {
             color,
         );
     }
-    resp.clicked()
+    (resp.clicked() || resp.long_touched(), rect)
 }
 
 fn markdown_ui(ui: &mut Ui, source: &str) {

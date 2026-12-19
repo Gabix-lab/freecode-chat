@@ -95,8 +95,10 @@ impl App {
     }
 
     pub fn enter_sessions(&mut self) {
+        crate::testinput::note("enter_sessions");
         self.ime.blur();
         self.chat_stream.stop();
+        self.chat_epoch = self.chat_epoch.wrapping_add(1);
         self.chat = crate::chat::ChatState::default();
         self.screen = Screen::Sessions;
         if !self.prefs.is_paired() {
@@ -404,6 +406,7 @@ impl App {
                         if !self.sess.sessions.iter().any(|x| x.id == sess.id) {
                             self.sess.sessions.insert(0, sess.clone());
                         }
+                        crate::testinput::note("open_created");
                         self.open_chat(sess);
                     }
                     Err(e) => {
@@ -713,6 +716,7 @@ impl App {
             self.sess.dialog_error.clear();
             self.sess.dialog = SessDialog::Menu { session_id: id, title };
         } else if let Some(sess) = open_request {
+            crate::testinput::note("open_card");
             self.open_chat(sess);
         } else if let Some(key) = toggle_request {
             if !is_search {

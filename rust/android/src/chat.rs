@@ -116,6 +116,7 @@ impl ChatState {
     // ------------------------------------------------------------ megnyitás
 
     pub fn open_chat(&mut self, app: &mut App, sess: SessionSummary) {
+        crate::testinput::note(format!("open_chat:{}", sess.id));
         *self = ChatState::default();
         self.session_id = sess.id.clone();
         self.title = sess.title.clone();

@@ -58,6 +58,7 @@ impl PairingState {
 
 impl App {
     pub fn enter_pairing(&mut self) {
+        crate::testinput::note("enter_pairing");
         self.list_stream.stop();
         self.chat_stream.stop();
         self.ime.blur();
@@ -71,6 +72,7 @@ impl App {
         self.cache.clear();
         self.cache.clear_memory();
         freecode_core::cache::clear_list(&self.cache_dir);
+        self.chat_epoch = self.chat_epoch.wrapping_add(1);
         self.chat = crate::chat::ChatState::default();
         self.sess = crate::sessions::SessionsState::new(&self.prefs);
         self.clear_list_shown();
@@ -174,6 +176,7 @@ impl App {
         freecode_core::cache::clear_list(&self.cache_dir);
         self.sess = crate::sessions::SessionsState::new(&self.prefs);
         self.clear_list_shown();
+        self.chat_epoch = self.chat_epoch.wrapping_add(1);
         self.chat = crate::chat::ChatState::default();
         self.pair = PairingState::new(&self.prefs);
         self.pair.show_welcome = false;
@@ -372,6 +375,7 @@ impl App {
                     self.pair.auto_run = !self.pair.auto_run;
                     self.prefs.auto_run_commands = self.pair.auto_run;
                     platform::save_prefs(&self.prefs);
+                    crate::testinput::note(format!("toggle_auto_run={}", self.pair.auto_run));
                 }
             });
         });
