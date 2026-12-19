@@ -8,7 +8,21 @@ echo   Freecode Chat  -  inditas
 echo   -------------------------
 echo.
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "tools\freecode-lan.ps1"
+set "LAUNCHER=tools\freecode-launcher.exe"
+if not exist "%LAUNCHER%" set "LAUNCHER=rust\target\release\freecode-launcher.exe"
+if not exist "%LAUNCHER%" (
+  echo   A launcher nem talalhato.
+  echo   Forditsd le: cd rust ^&^& cargo build -p freecode-launcher --release
+  echo.
+  pause
+  exit /b 1
+)
+
+"%LAUNCHER%" %*
+if errorlevel 1 (
+  echo.
+  echo   Hiba tortent az inditas kozben. Nezd meg a fenti uzenetet.
+)
 
 echo.
 echo   Ha fentebb latszik a Szerver cime es a Parositasi kod, kesz vagy.

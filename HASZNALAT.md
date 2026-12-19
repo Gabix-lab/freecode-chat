@@ -176,8 +176,8 @@ fekete ablak fut. (Ha a cím változott, azt kell átírni.)
 
 ### Leállítás
 
-A gépen: dupla kattintás a **`Leallitas.bat`**-ra. Ez leállítja az alagutat
-és a szervert is. Utána a telefonnak nincs kapcsolata, amíg újra nem
+A gépen: dupla kattintás a **`Leallitas.bat`**-ra. Ez leállítja a
+szervert. Utána a telefonnak nincs kapcsolata, amíg újra nem
 indítod.
 
 ### A fontosabb gombok

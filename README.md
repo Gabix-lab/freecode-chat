@@ -7,6 +7,10 @@ gépen, és ugyanabba a chatbe tudsz írni – a válasz élőben jelenik meg, a
 eszközhívásokkal együtt. A beszélgetéseket a telefonról is átnevezheted, és az
 új chat munkamappáját kézzel is megadhatod.
 
+> **2.0 – teljes Rust átírás:** az app natív felülete (eframe/egui) és a gépi
+> indító is Rustban készült; a régi Kotlin app már nincs a buildben. A telefonos
+> app gyorsabb, kisebb adatforgalmú, és ugyanazokat a funkciókat tudja.
+
 > **Első alkalommal ezt olvasd el:** [Használati útmutató](HASZNALAT.md) –
 > végigvezet a gépen és a telefonon is, lépésről lépésre.
 
@@ -59,13 +63,14 @@ szakad meg.
 
 ## 1. Szerver indítása a számítógépen
 
-PowerShellben, ebben a mappában:
+A gépindító egy önálló Rust program (`tools\freecode-launcher.exe`). Ugyanaz,
+mint az `Inditas.bat` – parancssorból így hívható:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\freecode-lan.ps1
+tools\freecode-launcher.exe
 ```
 
-A szkript elindítja a szervert, és kiírja:
+A program elindítja a szervert, és kiírja:
 
 ```
   Szerver címe:  100.65.212.101:4096
@@ -79,10 +84,14 @@ További kapcsolók:
 
 | Kapcsoló | Mit tesz |
 | --- | --- |
-| `-OnlyCode` | Csak új párosító kódot kér a már futó szervertől |
-| `-Stop` | Leállítja a szervert |
-| `-AddFirewall` | Tűzfalszabály hozzáadása a helyi hálózathoz (egyszeri UAC-kérés) |
-| `-Port 5000` | Más port használata |
+| `--only-code` | Csak új párosító kódot kér a már futó szervertől |
+| `--stop` | Leállítja a szervert |
+| `--add-firewall` | Tűzfalszabály hozzáadása a helyi hálózathoz (egyszeri UAC-kérés) |
+| `--port 5000` | Más port használata |
+| `--directory C:\projekt` | A szerver munkamappája (alapból a felhasználói mappa) |
+
+A kapcsolók a `.bat` fájloknak is átadhatók, például:
+`Inditas.bat --only-code` vagy `Inditas.bat --add-firewall`.
 
 A jelszó a `%LOCALAPPDATA%\FreecodeLan\password.txt` fájlban marad, így a
 szerver újraindítása után a telefon kapcsolata **nem** szakad meg.
@@ -90,8 +99,8 @@ szerver újraindítása után a telefon kapcsolata **nem** szakad meg.
 ## 2. Telefon
 
 Kész APK: a [Releases](https://github.com/Gabix-lab/freecode-chat/releases/latest)
-oldalon. Fejlesztés közben a debug változat itt van:
-`app\build\outputs\apk\debug\app-debug.apk`.
+oldalon. Fejlesztés közben az aláírt kiadási APK itt van:
+`rust\android\build\outputs\apk\release\android-release.apk`.
 
 Telepítés USB-n:
 
@@ -210,22 +219,31 @@ Telefon (Android)  ⇄  Tailscale  ⇄  opencode serve (0.0.0.0:4096)  ⇄  a g�
 
 ## Fejlesztés
 
-```powershell
-.\gradlew.bat assembleDebug     # fejlesztői APK
-.\gradlew.bat assembleRelease   # kiadási APK (aláírva)
-.\gradlew.bat testDebugUnitTest # tesztek (nem kell hozzá telefon)
-```
-
-A tesztek Robolectric-kel futnak, így a kapcsolódás képernyője eszköz nélkül
-is ellenőrizhető. A bemutató képek újrarajzolása:
+A 2.0-s verzió **teljes egészében Rustban** készült: az Android app natív
+felülete (eframe/egui) a `rust/android` mappában, a közös logika és az API
+(`rust/core`), a gépindító pedig a `rust/launcher`. A régi Kotlin változat
+(`app/`) csak referenciaként maradt meg, a build nem használja.
 
 ```powershell
-$env:FREECODE_SHOTS = "1"
-.\gradlew.bat testDebugUnitTest --tests "*ScreenshotTest" --rerun
+# a közös logika tesztjei (nem kell hozzá telefon)
+cd rust
+cargo test -p freecode-core
+
+# a gépindító
+cargo build -p freecode-launcher --release
+copy target\release\freecode-launcher.exe ..\tools\freecode-launcher.exe
+
+# az Android app natív könyvtárai + kiadási APK
+$env:ANDROID_NDK_HOME = "C:\Users\User\AppData\Local\Android\Sdk\ndk\30.0.16248370"
+$env:ANDROID_HOME = "C:\Users\User\AppData\Local\Android\Sdk"
+cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 26 -o android/src/main/jniLibs build --release
+cd ..
+.\gradlew.bat :android:assembleRelease
 ```
 
-Kotlin + Material 3, `minSdk 26`. Az API-kliens: `FreecodeApi.kt`, az
-üzenetfeldolgozás: `SessionParser.kt`, a markdown: `Markdown.kt`.
+A natív felület, a szövegbevitel (IME) és az API-kód a `rust/android/src`
+alatt van; a `minSdk 26`. A kiadási APK aláírásához a gyökérben lévő
+`keystore.properties` fájlra van szükség (lásd lejjebb).
 
 A kiadási APK aláírásához a projekt gyökerében egy `keystore.properties` kell
 (nincs a repóban, és nem is kerülhet fel):

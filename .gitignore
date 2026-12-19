@@ -2,6 +2,9 @@
 .gradle/
 build/
 app/build/
+rust/target/
+rust/android/build/
+rust/android/src/main/jniLibs/
 local.properties
 *.iml
 .idea/

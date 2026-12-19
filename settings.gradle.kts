@@ -15,4 +15,8 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Freecode Chat"
-include(":app")
+
+// A natív Rust (eframe/egui) Android alkalmazás. A korábbi Kotlin app
+// az app/ mappában referenciaként megmarad, de nem része a buildnek.
+include(":android")
+project(":android").projectDir = file("rust/android")
