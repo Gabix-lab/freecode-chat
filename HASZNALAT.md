@@ -188,8 +188,8 @@ indítod.
 | **Korábbi üzenetek** (a chat tetején) | Régi üzenetek betöltése. Csak akkor jönnek át, ha kéred – így nem fogy a mobiladat. |
 | **Leállítás** | Megszakítja a futó választ. |
 | **Ceruza ikon** (a chat fejlécében) | Beszélgetés átnevezése. A cím a gépen is megváltozik. |
-| **Kuka ikon** (a chat fejlécében) | Beszélgetés törlése. A gépről is törlődik, és nem vonható vissza. |
-| Hosszú nyomás egy beszélgetésen (listában) | Menü: **Átnevezés** vagy **Törlés**. |
+| **Kuka ikon** (a chat fejlécében) | Beszélgetés törlése. A gépről is törlődik (az adatbázisból és a gépi app listájából is), és nem vonható vissza. |
+| Hosszú nyomás egy beszélgetésen (listában) | Menü: **Átnevezés** vagy **Törlés**. A törlés után a telefon listájából és a gépi Freecode app listájából is eltűnik. |
 | **Mappafejléc** (listában) | A beszélgetések mappánként vannak csoportosítva, ahogy a gépen. A fejlécen látszik a mappa neve és útja, mellette a benne lévő beszélgetések száma. Koppintással össze- és kicsukható; görgetésnél felül marad. |
 | **Másolás** (válasz alatt) | A válasz a vágólapra kerül. |
 

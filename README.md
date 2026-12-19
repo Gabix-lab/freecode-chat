@@ -152,9 +152,14 @@ koppints a **Connect** gombra – utána a Freecode Chat újra eléri a gépet.
   szerint követik egymást.
 - **Közös beszélgetéslista:** a telefon ugyanazt az adatbázist használja, mint
   a gépen futó Freecode, ezért a telefonon indított beszélgetés a gépen is
-  megjelenik, és a gépen indított chat a telefonon is látszik. Az új chat a
-  legutóbbi beszélgetés ügynök- és modellbeállítását kapja, hogy a gép ugyanúgy
-  tudja folytatni.
+  megjelenik, és a gépen indított chat a telefonon is látszik. Ha a gépi
+  Freecode app fut, a gépindító a telefon kéréseit az ő motorjához továbbítja,
+  és a gépi app oldalsávjának helyi indexét is naprakészen tartja: a telefonon
+  létrehozott vagy átnevezett beszélgetés bekerül, a törölt pedig a motor
+  adatbázisából és az indexből is eltűnik (nem marad fantom bejegyzés). A gépi
+  app oldalsávja fókuszra (vagy újraindításra) frissül. Az új chat a legutóbbi
+  beszélgetés ügynök- és modellbeállítását kapja, hogy a gép ugyanúgy tudja
+  folytatni.
 - **Kis mobiladat:** a chat megnyitásakor csak a legutóbbi üzenetek jönnek át,
   a válasz közben pedig csak a legfrissebb pár üzenet frissül – egy teljes
   válasz így néhány KB, nem több MB. A régebbi üzeneteket a lista tetején
@@ -205,8 +210,18 @@ koppints a **Connect** gombra – utána a Freecode Chat újra eléri a gépet.
 Telefon (Android)  ⇄  Tailscale  ⇄  opencode serve (0.0.0.0:4096)  ⇄  a géped adatai
 ```
 
-- A szerver `opencode serve --hostname 0.0.0.0 --port 4096`, jelszóval védve
-  (`OPENCODE_SERVER_PASSWORD`).
+- Ha a gépi Freecode app fut (van asztali motor a `service.json` szerint), az
+  `Inditas.bat` nem indít külön szervert, hanem egy TCP-továbbítót tesz a
+  `0.0.0.0:4096` portra, amely a gépi app motorjához (`127.0.0.1:49580`)
+  továbbít. Így a telefon ugyanazzal a szerverrel beszél, mint a gépi app, a
+  párosító kód pedig a gépi motor címére szól. Egy háttérszál másfél
+  másodpercenként a motor beszélgetéslistájából frissíti a gépi app helyi
+  indexfájljait (`~/.freecode/native/desktop/recent-projects/...`): új chat,
+  átnevezés, utolsó aktivitás, új mappa esetén új projekt, és a motorban már
+  nem létező (törölt) bejegyzések kiszűrése.
+- Ha nincs asztali motor, a gépindító a régiek szerint önálló
+  `opencode serve --hostname 0.0.0.0 --port 4096` szervert indít, jelszóval
+  védve (`OPENCODE_SERVER_PASSWORD`), a közös adatbázissal.
 - A párosító kódot a `/api/pair` adja, beváltása (`/auth/connect/<kód>`) egy
   hosszú élettartamú tokent ad a telefonnak; a jelszó nem kerül a telefonra.
 - A telefon ezután `Basic opencode:<token>` fejléccel hívja az API-t, és a
